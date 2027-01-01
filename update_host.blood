@@ -56,6 +56,7 @@ priv fn up_print(verbose: bool, msg: str) needs { std.sys.Stdio } {
 /// Runs `argv` with a timeout, returning captured stdout when the process exits 0.
 priv fn up_run_argv(argv: Vec<str>, timeout_ns: u64) -> Option<str> needs { std.sys.Process } {
     let mut_cmd = std.sys.argv_command(argv)
+    mut_cmd.stdout = std.sys.Stream.Capture
     mut_cmd.timeout_ns = timeout_ns
     let out: std.sys.Output = try { std.sys.Process.run_status(mut_cmd)? } catch { _ => return .None }
     match out.status {
