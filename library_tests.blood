@@ -15,7 +15,7 @@ test "bt_parse_hex_color accepts #RRGGBB and RRGGBB and rejects malformed input"
 
 test "bt_profile_list exposes the default shell, platform shells and unique custom profiles" {
     let cfg: BtConfig = cfg_default()
-    let unix = bt_profile_list(cfg, .Other)
+    let unix = bt_profile_list_os(cfg, false)
     assert unix.len() >= 6u64
     assert unix[0u64].name == "Default shell"
     assert unix[0u64].kind == BtProfileKind.DefaultShell
@@ -42,7 +42,7 @@ test "bt_profile_list exposes the default shell, platform shells and unique cust
 
     cfg.profiles.push(BtNamedCmd { name: "My Shell".clone(), value: "exec my-shell".clone() })
     cfg.profiles.push(BtNamedCmd { name: "zsh".clone(), value: "should not duplicate".clone() })
-    let custom = bt_profile_list(cfg, .Other)
+    let custom = bt_profile_list_os(cfg, false)
     assert custom.len() == unix.len() + 1u64
     assert custom[unix.len()].name == "My Shell"
     assert custom[unix.len()].command == "exec my-shell"
@@ -89,7 +89,7 @@ test "bt_connection_list merges SSH config hosts with custom connections" {
 
 test "bt_snippet_list provides platform starters plus custom snippets without duplicates" {
     let cfg: BtConfig = cfg_default()
-    let unix = bt_snippet_list(cfg, .Other)
+    let unix = bt_snippet_list_os(cfg, false)
     assert unix.len() >= 6u64
     assert unix[0u64].name == "Git status"
     assert unix[0u64].builtin
@@ -103,7 +103,7 @@ test "bt_snippet_list provides platform starters plus custom snippets without du
     assert mut_has_ps
     cfg.snippets.push(BtNamedCmd { name: "Deploy".clone(), value: "./deploy.sh".clone() })
     cfg.snippets.push(BtNamedCmd { name: "git status".clone(), value: "echo dup".clone() })
-    let custom = bt_snippet_list(cfg, .Other)
+    let custom = bt_snippet_list_os(cfg, false)
     assert custom.len() == unix.len() + 1u64
     assert custom[unix.len()].name == "Deploy"
     assert custom[unix.len()].command == "./deploy.sh"
