@@ -8,8 +8,8 @@ interactive shells. This page records what is verified today and what is not.
 
 | Platform | Build path | Status |
 |---|---|---|
-| Windows 10/11 (x64) | `scripts/build-windows.sh` (cross-build) or native `blood build --release`; GUI subsystem, D3D12 + DirectWrite, ConPTY | PE verified; native CI build + 181 tests pass on `windows-latest`; installers built with NSIS/wixl; not launched interactively here |
-| Linux (x64 / arm64) | `scripts/verify.sh`, `scripts/package-linux.sh`, `packaging/linux/build-deb.sh` | Built, tested (181 tests), screenshotted headlessly on aarch64; x86-64 build, tests and .deb pass in CI |
+| Windows 10/11 (x64) | `scripts/build-windows.sh` (cross-build) or native `blood build --release`; GUI subsystem, D3D12 + DirectWrite, ConPTY | PE verified; native CI build + 188 tests pass on `windows-latest`; installers built with NSIS/wixl; not launched interactively here |
+| Linux (x64 / arm64) | `scripts/verify.sh`, `scripts/package-linux.sh`, `packaging/linux/build-deb.sh` | Built, tested (188 tests), screenshotted headlessly on aarch64; x86-64 build, tests and .deb pass in CI |
 | macOS (Apple Silicon) | `scripts/build-macos.sh`, `packaging/macos/install.sh` | Built, tested and packaged as `.app`/`.pkg`/`.dmg` by CI on `macos-latest`; not launched here |
 
 The GUI layer is Blood's own `pkg/ui` stack, which ships native backends for all three
@@ -53,6 +53,13 @@ Legend: yes = implemented here; partial = subset or config-gated; no = not imple
 | Tab drag reordering | no (keybind/actions only) | yes (macOS) | yes | yes | no | yes | yes |
 | Sessions / saved profiles | no | no | yes | yes (sessions) | no | yes (mux) | yes (profiles) |
 | Broadcast input to panes | yes | no | yes | yes | no | yes | yes |
+| Launch profiles + default profile | yes | no | yes | partial | partial | yes | yes |
+| SSH host discovery + custom connections | yes | no | no | partial | no | yes | partial |
+| Snippets / workflows | yes | no | no | no | no | no | no |
+| Read-only mode | yes | no | partial | no | no | no | no |
+| Focus mode | yes | no | yes | no | no | no | yes |
+| Accent color presets | yes | yes | yes | no | yes | yes | yes |
+| In-app capability catalog | yes | no | no | no | no | no | no |
 | Background image | no | yes (macOS) | yes | yes | no | yes | yes |
 | Sixel graphics | partial (parser) | yes | no | yes | no | yes | yes |
 | Terminal Inspector | yes | yes | no | no | no | no | no |
@@ -62,4 +69,5 @@ Legend: yes = implemented here; partial = subset or config-gated; no = not imple
 
 "All competitors' features" is not literally achievable in one release; the table above is the
 honest inventory. Missing rows are tracked as roadmap items in the README. See [RESEARCH.md](RESEARCH.md)
-for the 2026 survey and sources behind this release.
+and the full per-feature inventory in [FEATURES.md](FEATURES.md) for the 2026 survey and sources
+behind this release.

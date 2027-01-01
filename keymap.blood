@@ -51,6 +51,20 @@ priv enum BtAction {
     CopyScrollback,
     ToggleBroadcastInput,
     CheckForUpdates,
+    NewProfile(u64),
+    ConnectHost(u64),
+    RunSnippet(u64),
+    DuplicateTab,
+    ReopenClosedTab,
+    CloseOtherTabs,
+    ScrollLineUp,
+    ScrollLineDown,
+    ScrollPageUp,
+    ScrollPageDown,
+    ScrollTop,
+    ScrollBottom,
+    ToggleReadOnly,
+    ToggleFocusMode,
     SendText(u64),
 }
 
@@ -116,7 +130,7 @@ priv fn km_has_ascii_prefix_ci(s: str, prefix: str) -> bool {
 
 /// Single source of truth for canonical Ghostty-compatible action names, shared across
 /// `km_parse_action`, `bt_action_name`, and `bt_fmt_cli_actions`.
-priv const BT_CLI_ACTIONS: [(BtAction, str); 54] = [
+priv const BT_CLI_ACTIONS: [(BtAction, str); 65] = [
     (BtAction.Unbound, "unbind"),
     (BtAction.NewTab, "new_tab"),
     (BtAction.CloseTab, "close_tab"),
@@ -170,6 +184,17 @@ priv const BT_CLI_ACTIONS: [(BtAction, str); 54] = [
     (BtAction.CopyScrollback, "copy_scrollback"),
     (BtAction.ToggleBroadcastInput, "toggle_broadcast_input"),
     (BtAction.CheckForUpdates, "check_for_updates"),
+    (BtAction.DuplicateTab, "duplicate_tab"),
+    (BtAction.ReopenClosedTab, "reopen_closed_tab"),
+    (BtAction.CloseOtherTabs, "close_other_tabs"),
+    (BtAction.ScrollLineUp, "scroll_line_up"),
+    (BtAction.ScrollLineDown, "scroll_line_down"),
+    (BtAction.ScrollPageUp, "scroll_page_up"),
+    (BtAction.ScrollPageDown, "scroll_page_down"),
+    (BtAction.ScrollTop, "scroll_to_top"),
+    (BtAction.ScrollBottom, "scroll_to_bottom"),
+    (BtAction.ToggleReadOnly, "toggle_read_only"),
+    (BtAction.ToggleFocusMode, "toggle_focus_mode"),
     (BtAction.SendText(0u64), "text:..."),
 ]
 
@@ -452,6 +477,12 @@ priv fn km_default(platform: ui.terminal.HostPlatform) -> BtKeymap {
             km_set_default(mut bindings, "Cmd+K", platform, .ClearScrollback)
             km_set_default(mut bindings, "Cmd+Ctrl+F", platform, .ToggleFullscreen)
             km_set_default(mut bindings, "Cmd+Shift+I", platform, .ToggleInspector)
+            km_set_default(mut bindings, "Shift+PageUp", platform, .ScrollPageUp)
+            km_set_default(mut bindings, "Shift+PageDown", platform, .ScrollPageDown)
+            km_set_default(mut bindings, "Cmd+Home", platform, .ScrollTop)
+            km_set_default(mut bindings, "Cmd+End", platform, .ScrollBottom)
+            km_set_default(mut bindings, "Cmd+Shift+F", platform, .ToggleFocusMode)
+            km_set_default(mut bindings, "Cmd+Shift+R", platform, .ToggleReadOnly)
         },
         .Other => {
             km_set_default(mut bindings, "Ctrl+Shift+T", platform, .NewTab)
@@ -496,6 +527,12 @@ priv fn km_default(platform: ui.terminal.HostPlatform) -> BtKeymap {
             km_set_default(mut bindings, "Ctrl+Shift+K", platform, .ClearScrollback)
             km_set_default(mut bindings, "F11", platform, .ToggleFullscreen)
             km_set_default(mut bindings, "Ctrl+Shift+I", platform, .ToggleInspector)
+            km_set_default(mut bindings, "Shift+PageUp", platform, .ScrollPageUp)
+            km_set_default(mut bindings, "Shift+PageDown", platform, .ScrollPageDown)
+            km_set_default(mut bindings, "Ctrl+Shift+Home", platform, .ScrollTop)
+            km_set_default(mut bindings, "Ctrl+Shift+End", platform, .ScrollBottom)
+            km_set_default(mut bindings, "F12", platform, .ToggleFocusMode)
+            km_set_default(mut bindings, "Ctrl+Shift+R", platform, .ToggleReadOnly)
         },
     }
     BtKeymap { bindings, send_texts }
@@ -615,7 +652,9 @@ priv fn km_action_allows_repeat(action: BtAction) -> bool {
         | .JumpPrevPrompt
         | .JumpNextPrompt
         | .NextTheme
-        | .PrevTheme => true,
+        | .PrevTheme
+        | .ScrollLineUp
+        | .ScrollLineDown => true,
         .Unbound
         | .NewTab
         | .CloseTab
@@ -644,6 +683,18 @@ priv fn km_action_allows_repeat(action: BtAction) -> bool {
         | .CopyScrollback
         | .ToggleBroadcastInput
         | .CheckForUpdates
+        | .NewProfile(_)
+        | .ConnectHost(_)
+        | .RunSnippet(_)
+        | .DuplicateTab
+        | .ReopenClosedTab
+        | .CloseOtherTabs
+        | .ScrollPageUp
+        | .ScrollPageDown
+        | .ScrollTop
+        | .ScrollBottom
+        | .ToggleReadOnly
+        | .ToggleFocusMode
         | .SendText(_) => false,
     }
 }
@@ -949,7 +1000,7 @@ priv fn km_palette_entries_for(
     km: BtKeymap,
 ) -> Vec<BtPaletteEntry> {
     let bindings = km.bindings.view_of()
-    let out: Vec<BtPaletteEntry> = Vec.with_capacity(42 + BT_THEME_NAMES.len())
+    let out: Vec<BtPaletteEntry> = Vec.with_capacity(53 + BT_THEME_NAMES.len())
 
     km_push_palette_cmd(mut out, bindings, platform, "New Tab", "Tabs", .NewTab)
     km_push_palette_cmd(mut out, bindings, platform, "Close Tab", "Tabs", .CloseTab)
@@ -957,6 +1008,9 @@ priv fn km_palette_entries_for(
     km_push_palette_cmd(mut out, bindings, platform, "Previous Tab", "Tabs", .PrevTab)
     km_push_palette_cmd(mut out, bindings, platform, "Move Tab Left", "Tabs", .MoveTabLeft)
     km_push_palette_cmd(mut out, bindings, platform, "Move Tab Right", "Tabs", .MoveTabRight)
+    km_push_palette_cmd(mut out, bindings, platform, "Duplicate Tab", "Tabs", .DuplicateTab)
+    km_push_palette_cmd(mut out, bindings, platform, "Reopen Closed Tab", "Tabs", .ReopenClosedTab)
+    km_push_palette_cmd(mut out, bindings, platform, "Close Other Tabs", "Tabs", .CloseOtherTabs)
 
     km_push_palette_cmd(mut out, bindings, platform, "Split Right", "Panes", .SplitRight)
     km_push_palette_cmd(mut out, bindings, platform, "Split Down", "Panes", .SplitDown)
@@ -975,13 +1029,21 @@ priv fn km_palette_entries_for(
     km_push_palette_cmd(mut out, bindings, platform, "New Window", "Window", .NewWindow)
     km_push_palette_cmd(mut out, bindings, platform, "Close Window", "Window", .CloseWindow)
     km_push_palette_cmd(mut out, bindings, platform, "Toggle Quick Terminal", "Window", .ToggleQuickTerminal)
-    km_push_palette_cmd(mut out, bindings, platform, "Quit ghostty", "Window", .QuitApp)
+    km_push_palette_cmd(mut out, bindings, platform, "Quit Antyam", "Window", .QuitApp)
 
     km_push_palette_cmd(mut out, bindings, platform, "Copy", "Edit", .Copy)
     km_push_palette_cmd(mut out, bindings, platform, "Paste", "Edit", .Paste)
     km_push_palette_cmd(mut out, bindings, platform, "Find", "Edit", .OpenFind)
     km_push_palette_cmd(mut out, bindings, platform, "Copy Scrollback", "Edit", .CopyScrollback)
     km_push_palette_cmd(mut out, bindings, platform, "Toggle Broadcast Input", "View", .ToggleBroadcastInput)
+    km_push_palette_cmd(mut out, bindings, platform, "Toggle Read-Only Mode", "View", .ToggleReadOnly)
+    km_push_palette_cmd(mut out, bindings, platform, "Toggle Focus Mode", "View", .ToggleFocusMode)
+    km_push_palette_cmd(mut out, bindings, platform, "Scroll Up One Line", "Scrollback", .ScrollLineUp)
+    km_push_palette_cmd(mut out, bindings, platform, "Scroll Down One Line", "Scrollback", .ScrollLineDown)
+    km_push_palette_cmd(mut out, bindings, platform, "Scroll Page Up", "Scrollback", .ScrollPageUp)
+    km_push_palette_cmd(mut out, bindings, platform, "Scroll Page Down", "Scrollback", .ScrollPageDown)
+    km_push_palette_cmd(mut out, bindings, platform, "Scroll to Top", "Scrollback", .ScrollTop)
+    km_push_palette_cmd(mut out, bindings, platform, "Scroll to Bottom", "Scrollback", .ScrollBottom)
     km_push_palette_cmd(mut out, bindings, platform, "Check for Updates…", "Updates", .CheckForUpdates)
     km_push_palette_cmd(mut out, bindings, platform, "Clear Scrollback", "Edit", .ClearScrollback)
     km_push_palette_cmd(mut out, bindings, platform, "Next Theme", "Themes", .NextTheme)

@@ -29,6 +29,10 @@ priv enum DmHeadlessMode {
     Splits,
     Inspector,
     About,
+    Profiles,
+    Connections,
+    Snippets,
+    Features,
 }
 
 @derive(Eq, Show)
@@ -59,7 +63,7 @@ priv struct DmArgs {
 }
 
 priv fn dm_help_text() -> str {
-    "usage: antyam [OPTIONS]\n\n  --demo                Show static ANSI/Unicode/vector showcase\n  --ws <url>            Attach to a remote /api/pty WebSocket URL\n  --auth-env <var>      Read the HTTP Authorization header value from env var <var> (for --ws)\n  --allow-insecure      Allow cleartext ws:// (and http:// resize) with --ws\n  --allow-private-ips   Allow loopback/private IP addresses with --ws\n  --cmd <command>       Run a shell command instead of the login shell\n  --dir <path>          Start the shell in the given working directory\n  --config <path>       Load and save TOML configuration at <path> (interactive and --demo;\n                        --ws and non-demo --screenshot read only clipboard_write)\n  --light               Override the configured theme with Antyam Light\n  --dark                Override the configured theme with Antyam Dark\n  --cols <n>            Target column count (window resizes after font measurement; default 100)\n  --rows <n>            Target row count (window resizes after font measurement; default 30)\n  --screenshot <path>   Render one headless 2x PNG and exit (immediate for --demo; polls up to\n                        500 ms (2 s on Windows) until visible output settles for 80 ms or exits)\n  --headless-mode <m>   Initial view for --demo --screenshot: terminal, settings, palette, splits, inspector, or about\n  --check-update        Check GitHub for a newer release, print the result, and exit\n  --update-worker       Internal: download the latest release asset and write update status\n  -V, --version         Print version and exit\n  -h, --help            Print this help text\n\nGhostty-style +commands:\n  +list-themes [--plain] [--dark|--light|--color=dark|light|all]\n                        List every bundled theme (1,340: 42 curated + 1,298 Ghostty themes)\n  +list-keybinds        Print every binding as a Ghostty-style keybind line\n  +list-actions         Print every supported keybind action name\n  +list-colors [--plain] [theme]\n                        Print a theme's colors and 16-color palette (ANSI swatches by default)\n  +show-config [--default]\n                        Print the effective TOML config (or the defaults)\n  +version              Print the version banner\n"
+    "usage: antyam [OPTIONS]\n\n  --demo                Show static ANSI/Unicode/vector showcase\n  --ws <url>            Attach to a remote /api/pty WebSocket URL\n  --auth-env <var>      Read the HTTP Authorization header value from env var <var> (for --ws)\n  --allow-insecure      Allow cleartext ws:// (and http:// resize) with --ws\n  --allow-private-ips   Allow loopback/private IP addresses with --ws\n  --cmd <command>       Run a shell command instead of the login shell\n  --dir <path>          Start the shell in the given working directory\n  --config <path>       Load and save TOML configuration at <path> (interactive and --demo;\n                        --ws and non-demo --screenshot read only clipboard_write)\n  --light               Override the configured theme with Antyam Light\n  --dark                Override the configured theme with Antyam Dark\n  --cols <n>            Target column count (window resizes after font measurement; default 100)\n  --rows <n>            Target row count (window resizes after font measurement; default 30)\n  --screenshot <path>   Render one headless 2x PNG and exit (immediate for --demo; polls up to\n                        500 ms (2 s on Windows) until visible output settles for 80 ms or exits)\n  --headless-mode <m>   Initial view for --demo --screenshot: terminal, settings, palette, splits, inspector, about, profiles, connections, snippets, or features\n  --check-update        Check GitHub for a newer release, print the result, and exit\n  --update-worker       Internal: download the latest release asset and write update status\n  -V, --version         Print version and exit\n  -h, --help            Print this help text\n\nGhostty-style +commands:\n  +list-themes [--plain] [--dark|--light|--color=dark|light|all]\n                        List every bundled theme (1,340: 42 curated + 1,298 Ghostty themes)\n  +list-keybinds        Print every binding as a Ghostty-style keybind line\n  +list-actions         Print every supported keybind action name\n  +list-colors [--plain] [theme]\n                        Print a theme's colors and 16-color palette (ANSI swatches by default)\n  +show-config [--default]\n                        Print the effective TOML config (or the defaults)\n  +version              Print the version banner\n"
 }
 
 priv fn dm_parse_headless_mode(raw: str) -> Option<DmHeadlessMode> {
@@ -75,6 +79,14 @@ priv fn dm_parse_headless_mode(raw: str) -> Option<DmHeadlessMode> {
         .Some(.Inspector)
     } else if raw == "about" {
         .Some(.About)
+    } else if raw == "profiles" {
+        .Some(.Profiles)
+    } else if raw == "connections" {
+        .Some(.Connections)
+    } else if raw == "snippets" {
+        .Some(.Snippets)
+    } else if raw == "features" {
+        .Some(.Features)
     } else {
         .None
     }
@@ -297,7 +309,7 @@ priv fn dm_parse_args(words: Vec<str>) -> DmArgs {
                 headless_mode = m
                 i += 2u64
             } else {
-                error = .Some("invalid value for --headless-mode (expected terminal, settings, palette, splits, inspector, or about)")
+                error = .Some("invalid value for --headless-mode (expected terminal, settings, palette, splits, inspector, about, profiles, connections, snippets, or features)")
             }
         } else if arg == "--update-worker" {
             update_worker = true

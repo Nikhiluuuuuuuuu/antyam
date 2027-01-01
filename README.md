@@ -15,7 +15,7 @@ Windows, POSIX PTY elsewhere), `pkg/ui.terminal` (terminal pane, graphics, links
 [NOTICE.md](NOTICE.md)). Antyam is not affiliated with or endorsed by the Ghostty project; see
 [What "Ghostty-compatible" means](#what-ghostty-compatible-means).
 
-> **State (v0.1.0):** `blood check`, the **181-test suite** and headless rendering pass on Linux.
+> **State (v0.1.0):** `blood check`, the **188-test suite** and headless rendering pass on Linux.
 > GitHub Actions builds, tests and packages Linux x86-64, macOS arm64 and Windows x64 (including
 > `.deb`, `.pkg`/`.dmg`, MSI and NSIS setup). Windows and macOS binaries are built and test-checked
 > in CI but were not launched interactively on those platforms while preparing this release.
@@ -29,6 +29,10 @@ Windows, POSIX PTY elsewhere), `pkg/ui.terminal` (terminal pane, graphics, links
 | ![Palette](docs/screenshots/demo-palette.png) | ![Splits](docs/screenshots/demo-splits.png) |
 | **Terminal Inspector** | **About & Updates** |
 | ![Inspector](docs/screenshots/demo-inspector.png) | ![About](docs/screenshots/demo-about.png) |
+| **Profiles** | **Connections** |
+| ![Profiles](docs/screenshots/demo-profiles.png) | ![Connections](docs/screenshots/demo-connections.png) |
+| **Snippets** | **Features catalog** |
+| ![Snippets](docs/screenshots/demo-snippets.png) | ![Features](docs/screenshots/demo-features.png) |
 
 ## What's new in 0.1.0
 
@@ -49,6 +53,28 @@ Windows, POSIX PTY elsewhere), `pkg/ui.terminal` (terminal pane, graphics, links
   `x-terminal-emulator` alternative and MIME handler, macOS `.app` / `.dmg` / `.pkg`.
 - **Lighter & faster** — release binaries built with `--opt s --lto thin` (Linux binary ~4.5 MiB,
   down from 5.5 MiB); update checks run in a detached worker so startup never waits on the network.
+- **Launch profiles & default profile** — Default shell, PowerShell 7, Windows PowerShell, Command
+  Prompt, Git Bash, WSL, Bash, Zsh, Fish, POSIX sh, tmux plus `[profiles]`; pick the default in
+  **Settings → Profiles** and open any profile from the palette.
+- **SSH host discovery & connections** — reads `~/.ssh/config` Host aliases, merges `[connections]`,
+  lists them in **Settings → Connections** and palette `Connect: <name>`, and launches `ssh` in a
+  new tab.
+- **Snippets / workflows** — built-in platform commands plus `[snippets]`, listed in **Settings →
+  Snippets** and palette `Snippet: <name>`; runs in a new tab at the current directory.
+- **Read-only mode & Focus mode** — block input while watching output (status chip + palette), and
+  hide all chrome for distraction-free work (`F12` / `Cmd+Shift+F`).
+- **Scrollback keyboard navigation** — scroll line, page, top and bottom with
+  `Shift+PageUp/PageDown`, `Cmd/Ctrl+Shift+Home/End`, or palette actions.
+- **Tab recovery** — Duplicate Tab, Reopen Closed Tab (last 12), Close Other Tabs (idle tabs
+  closed, running tabs kept with a notice).
+- **Accent color presets** — nine live chrome accents in **Settings → Appearance**, persisted as
+  `accent_color`.
+- **Premium chrome refresh** — always-visible unified command bar with brand mark and accent-tinted
+  gradients, active-tab gradient, gradient status bar, refined sidebar and new **Profiles,
+  Connections, Snippets and Features** tabs. **Settings → Features** lists every capability with
+  Included / Partial / Roadmap status.
+- **Dynamic command palette** — open tabs, profiles, connections and snippets appear ahead of the
+  1,340-theme catalog.
 
 ## Install
 
@@ -159,7 +185,7 @@ EOF
 chmod +x bin/wgpu-clang
 
 export BLOOD_CC="$HOME/.local/wgpu-native/bin/wgpu-clang"
-blood check && blood test                      # 181 tests
+blood check && blood test                      # 188 tests
 blood build --release --opt s --lto thin antyam.main -o dist/antyam-linux
 make package-linux                             # tar.gz + .deb
 ```
@@ -198,7 +224,8 @@ antyam +show-config --default
 
 Native config: `~/.config/antyam/config.toml` (Windows `%APPDATA%\antyam\config.toml`), or
 `--config <path>`. Keys mirror the importer names in snake_case plus `quick_terminal_position`,
-`quick_terminal_size` and `auto_update`.
+`quick_terminal_size`, `auto_update`, `accent_color`, `default_profile`; named libraries live under
+`[profiles]`, `[connections]` and `[snippets]`.
 
 ```toml
 theme = "light:Antyam Light,dark:Antyam Dark"
@@ -211,6 +238,17 @@ quick_terminal_size = 0.5
 shell_integration = true
 confirm_close = true
 auto_update = true
+accent_color = "#FF6B5E"
+default_profile = "PowerShell 7"
+
+[profiles]
+work = "zsh -l"
+
+[connections]
+prod = "ops@prod.example"
+
+[snippets]
+deploy = "./deploy.sh"
 ```
 
 Ghostty config: put it at the usual Ghostty path and use **Settings → Import from Ghostty**; the
@@ -219,19 +257,22 @@ current config is backed up to `<config>.bak` first.
 ## Verification
 
 ```sh
-scripts/verify.sh          # check + 181 tests + CLI conformance + release build + screenshots
+scripts/verify.sh          # check + 188 tests + CLI conformance + release build + screenshots
 scripts/conformance.sh     # replay the VT conformance corpus
 ```
 
-- **181/181 tests pass** — config/TOML round-trips, Ghostty import, theme catalog (all 1,340
+- **188/188 tests pass** — config/TOML round-trips, Ghostty import, theme catalog (all 1,340
   themes resolve; Antyam Dark/Light signature palettes pinned), keymap/action parsing, layout/tab/
   split state machine, chrome rendering contracts, status bar, About/Updates tab, inspector,
-  notifications, CLI formatters, updater semver/JSON/status helpers, broadcast mirror, conformance.
+  notifications, CLI formatters, updater semver/JSON/status helpers, broadcast mirror, launch
+  profiles, SSH config discovery, connections, snippets, accent color parsing, capability catalog,
+  conformance.
 - CLI smoke checks: `+version` (Antyam 0.1.0), `+list-themes` (1340), `+list-actions` (includes
   `toggle_broadcast_input`, `check_for_updates`, `copy_scrollback`, `toggle_inspector`,
   `toggle_fullscreen`, theme actions), `+list-keybinds`, `+list-colors`, `+show-config --default`.
-- Headless render: `--demo --headless-mode terminal|settings|about|palette|splits|inspector
-  --screenshot`, plus a real PTY run, under wgpu's software Vulkan adapter.
+- Headless render: `--demo --headless-mode terminal|settings|about|palette|splits|inspector|
+  profiles|connections|snippets|features --screenshot`, plus a real PTY run, under wgpu's software
+  Vulkan adapter.
 - Windows PE verified structurally (x86-64, GUI subsystem, D3D12/DXGI/DWrite/DComp/DWM/IMM32/
   GDI32/SHELL32/ole32/OLEAUT32/USER32/KERNEL32 imports, embedded icon + VERSIONINFO `0.1.0`).
 - GitHub Actions builds, tests and packages Linux x86-64, macOS arm64 and Windows x64; installers
@@ -240,6 +281,7 @@ scripts/conformance.sh     # replay the VT conformance corpus
 ## Research & credits
 
 - Deep research summary and sources: [docs/RESEARCH.md](docs/RESEARCH.md).
+- Complete competitor feature inventory (all features + status): [docs/FEATURES.md](docs/FEATURES.md).
 - Feature matrix and gaps: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 - All 24 Hermes bot profiles consulted on the original build are archived under
   [bot-replies/](bot-replies) and summarized in [docs/BOT_REVIEW.md](docs/BOT_REVIEW.md).

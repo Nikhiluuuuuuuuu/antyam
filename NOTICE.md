@@ -129,7 +129,14 @@ counsel.
   Explorer context menu, App Paths, Add/Remove Programs); Linux `.deb` + desktop entry + MIME +
   `x-terminal-emulator` alternative; macOS `.pkg`/`.dmg` + `Info.plist` (org.antyam.app);
   GitHub Actions matrix for Linux/macOS/Windows and installers.
-- Build: release binaries use `--opt s --lto thin` (~4.5 MiB Linux binary); 181 tests.
+- Build: release binaries use `--opt s --lto thin` (~4.5 MiB Linux binary); 188 tests.
+- UI/feature pass: always-visible unified command bar with brand mark and accent gradients;
+  accent color presets (`accent_color`); launch profiles (`[profiles]`, `default_profile`,
+  Settings → Profiles); SSH host discovery + custom `[connections]` (Settings → Connections);
+  starter/custom snippets (`[snippets]`, Settings → Snippets); read-only and focus modes; scrollback
+  keyboard navigation; Duplicate/Reopen Closed/Close Other Tabs; dynamic command palette entries
+  for tabs/profiles/connections/snippets; in-app capability catalog (Settings → Features);
+  `--headless-mode profiles|connections|snippets|features`.
 
 ## Tools used at build time (not redistributed)
 

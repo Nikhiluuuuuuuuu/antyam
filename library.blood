@@ -1,0 +1,422 @@
+/// Pure feature libraries for Antyam: launch profiles, SSH connection discovery, command
+/// snippets/workflows, accent presets, hex colors, and the in-app capability catalog.
+/// Kept free of I/O and WindowHost so every helper is unit-testable without a desktop session.
+namespace antyam
+
+@derive(Copy, Eq, Show)
+priv enum BtProfileKind {
+    DefaultShell,
+    Builtin,
+    Custom,
+}
+
+@derive(Eq, Show)
+priv struct BtProfile {
+    priv name: str,
+    priv command: str,
+    priv detail: str,
+    priv kind: BtProfileKind,
+}
+
+@derive(Eq, Show)
+priv struct BtConnectionItem {
+    priv name: str,
+    priv command: str,
+    priv source: str,
+}
+
+@derive(Eq, Show)
+priv struct BtSnippetItem {
+    priv name: str,
+    priv command: str,
+    priv detail: str,
+    priv builtin: bool,
+}
+
+@derive(Copy, Eq, Show)
+priv enum BtFeatureState {
+    Included,
+    Partial,
+    Roadmap,
+}
+
+@derive(Eq, Show)
+priv struct BtFeatureRow {
+    priv group: str,
+    priv name: str,
+    priv detail: str,
+    priv state: BtFeatureState,
+}
+
+/// Accent palette offered in Settings → Appearance. Values are `#RRGGBB` stored in
+/// `accent_color`; the empty string means the built-in Ember accent.
+priv const BT_ACCENT_PRESETS: [(str, str); 9] = [
+    ("Ember", "#FF6B5E"),
+    ("Crimson", "#F43F5E"),
+    ("Rose", "#FB7185"),
+    ("Violet", "#8B5CF6"),
+    ("Azure", "#3B82F6"),
+    ("Cyan", "#22D3EE"),
+    ("Emerald", "#10B981"),
+    ("Amber", "#F59E0B"),
+    ("Slate", "#94A3B8"),
+]
+
+priv fn bt_platform_is_windows(platform: ui.terminal.HostPlatform) -> bool {
+    (std.os.target() is .Windows) && !(platform is .MacOs)
+}
+
+priv fn bt_hex_nibble(b: u8) -> Option<u32> {
+    if b >= '0' && b <= '9' { return .Some((b - '0').to_u32()) }
+    if b >= 'a' && b <= 'f' { return .Some((b - 'a' + 10u8).to_u32()) }
+    if b >= 'A' && b <= 'F' { return .Some((b - 'A' + 10u8).to_u32()) }
+    .None
+}
+
+/// Parses `#RRGGBB` or `RRGGBB` into an sRGB triple. Returns `.None` for anything else.
+priv fn bt_parse_hex_color(raw: str) -> Option<vt.Rgb> {
+    let s: str = raw.trim()
+    let body: str = if s.len() > 0u64 && s.byte(0u64) == '#' { s[1u64..s.len()].clone() } else { s.clone() }
+    if body.len() != 6u64 {
+        return .None
+    }
+    let .Some(r0) = bt_hex_nibble(body.byte(0u64)) else { return .None }
+    let .Some(r1) = bt_hex_nibble(body.byte(1u64)) else { return .None }
+    let .Some(g0) = bt_hex_nibble(body.byte(2u64)) else { return .None }
+    let .Some(g1) = bt_hex_nibble(body.byte(3u64)) else { return .None }
+    let .Some(b0) = bt_hex_nibble(body.byte(4u64)) else { return .None }
+    let .Some(b1) = bt_hex_nibble(body.byte(5u64)) else { return .None }
+    .Some(vt.Rgb {
+        r: (r0 * 16u32 + r1).to_u8(),
+        g: (g0 * 16u32 + g1).to_u8(),
+        b: (b0 * 16u32 + b1).to_u8(),
+    })
+}
+
+priv fn bt_str_in_list_ci(list: [str], needle: str) -> bool {
+    let i: u64 = 0u64
+    while i < list.len() {
+        if std.text.eq_ignore_ascii_case(list[i], needle) {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Resolves the launch profile list for `platform`: index 0 is always the system default shell,
+/// followed by platform shells, then user `[profiles]` entries (duplicates skipped).
+priv fn bt_profile_list(cfg: BtConfig, platform: ui.terminal.HostPlatform) -> Vec<BtProfile> {
+    bt_profile_list_os(cfg, bt_platform_is_windows(platform))
+}
+
+priv fn bt_profile_list_os(cfg: BtConfig, is_windows: bool) -> Vec<BtProfile> {
+    let out: Vec<BtProfile> = Vec.with_capacity<BtProfile>(4u64 + cfg.profiles.len())
+    out.push(BtProfile {
+        name: "Default shell".clone(),
+        command: "".clone(),
+        detail: "System login shell".clone(),
+        kind: BtProfileKind.DefaultShell,
+    })
+    let names: Vec<str> = Vec.new<str>()
+    names.push("Default shell".clone())
+    if is_windows {
+        out.push(BtProfile { name: "PowerShell 7".clone(), command: "pwsh -NoLogo".clone(), detail: "pwsh · cross-platform PowerShell".clone(), kind: BtProfileKind.Builtin })
+        out.push(BtProfile { name: "Windows PowerShell".clone(), command: "powershell -NoLogo".clone(), detail: "Windows PowerShell 5.1".clone(), kind: BtProfileKind.Builtin })
+        out.push(BtProfile { name: "Command Prompt".clone(), command: "cmd".clone(), detail: "cmd.exe".clone(), kind: BtProfileKind.Builtin })
+        out.push(BtProfile { name: "Git Bash".clone(), command: "bash --login -i".clone(), detail: "Git for Windows / MSYS2".clone(), kind: BtProfileKind.Builtin })
+        out.push(BtProfile { name: "WSL".clone(), command: "wsl.exe".clone(), detail: "Windows Subsystem for Linux".clone(), kind: BtProfileKind.Builtin })
+    } else {
+        out.push(BtProfile { name: "Bash".clone(), command: "bash -l".clone(), detail: "GNU Bash login shell".clone(), kind: BtProfileKind.Builtin })
+        out.push(BtProfile { name: "Zsh".clone(), command: "zsh -l".clone(), detail: "Z shell".clone(), kind: BtProfileKind.Builtin })
+        out.push(BtProfile { name: "Fish".clone(), command: "fish -l".clone(), detail: "Friendly interactive shell".clone(), kind: BtProfileKind.Builtin })
+        out.push(BtProfile { name: "POSIX sh".clone(), command: "sh".clone(), detail: "POSIX shell".clone(), kind: BtProfileKind.Builtin })
+        out.push(BtProfile { name: "tmux".clone(), command: "tmux new-session".clone(), detail: "Terminal multiplexer".clone(), kind: BtProfileKind.Builtin })
+    }
+    let i: u64 = 0u64
+    while i < out.len() {
+        names.push(out[i].name.clone())
+        i += 1u64
+    }
+    let c: u64 = 0u64
+    while c < cfg.profiles.len() {
+        let nm: str = cfg.profiles[c].name.trim()
+        let cmd: str = cfg.profiles[c].value.trim()
+        if nm.len() > 0u64 && cmd.len() > 0u64 && !bt_str_in_list_ci(names.view_of(), nm) {
+            out.push(BtProfile { name: nm.clone(), command: cmd.clone(), detail: "Custom profile · config.toml".clone(), kind: BtProfileKind.Custom })
+            names.push(nm.clone())
+        }
+        c += 1u64
+    }
+    out
+}
+
+/// Index of `default_profile` in `profiles`, or 0 when unset/unknown.
+priv fn bt_default_profile_index(profiles: [BtProfile], default_name: str) -> u64 {
+    let want: str = default_name.trim()
+    if want.len() == 0u64 {
+        return 0u64
+    }
+    let i: u64 = 0u64
+    while i < profiles.len() {
+        if std.text.eq_ignore_ascii_case(profiles[i].name, want) {
+            return i
+        }
+        i += 1u64
+    }
+    0u64
+}
+
+/// Command string for profile `idx`; empty means the default interactive shell.
+priv fn bt_profile_command(profiles: [BtProfile], idx: u64) -> str {
+    if idx < profiles.len() {
+        return profiles[idx].command.clone()
+    }
+    "".clone()
+}
+
+/// Shell command that opens an SSH connection. Custom values that already contain whitespace are
+/// treated as a full command; bare targets and `user@host` values are prefixed with `ssh `.
+priv fn bt_ssh_command(dest: str) -> str {
+    let d: str = dest.trim()
+    if d.len() == 0u64 {
+        return "".clone()
+    }
+    if std.text.find_byte_in(d, 0u64, d.len(), ' ') < d.len() {
+        return d.clone()
+    }
+    std.text.concat("ssh ", d)
+}
+
+/// Parses an OpenSSH client config and returns the concrete `Host` aliases in encounter order,
+/// skipping wildcard/negated patterns (`*`, `?`, `!`) and duplicates (case-insensitive).
+priv fn bt_parse_ssh_config(text: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let lines: Vec<str> = text.lines()
+    let li: u64 = 0u64
+    while li < lines.len() {
+        let raw: str = lines[li]
+        // Strip comments.
+        let mut_line: str = raw.clone()
+        let hash: u64 = std.text.find_byte_in(mut_line, 0u64, mut_line.len(), '#')
+        if hash < mut_line.len() {
+            mut_line = mut_line[0u64..hash].clone()
+        }
+        let line: str = mut_line.trim()
+        if line.len() == 0u64 {
+            li += 1u64
+            continue
+        }
+        // Pull the first whitespace-separated token and compare "host" case-insensitively.
+        let mut_sp: u64 = 0u64
+        while mut_sp < line.len() && !std.text.is_ascii_space(line.byte(mut_sp)) {
+            mut_sp += 1u64
+        }
+        let kw: str = line[0u64..mut_sp].clone()
+        if std.text.eq_ignore_ascii_case(kw, "host") {
+            let mut_pos: u64 = mut_sp
+            loop {
+                while mut_pos < line.len() && std.text.is_ascii_space(line.byte(mut_pos)) {
+                    mut_pos += 1u64
+                }
+                if mut_pos >= line.len() {
+                    break
+                }
+                let start: u64 = mut_pos
+                while mut_pos < line.len() && !std.text.is_ascii_space(line.byte(mut_pos)) {
+                    mut_pos += 1u64
+                }
+                let mut_tok: str = line[start..mut_pos].clone()
+                // Trim surrounding quotes when present.
+                if mut_tok.len() >= 2u64 && ((mut_tok.byte(0u64) == '"' && mut_tok.byte(mut_tok.len() - 1u64) == '"')
+                    || (mut_tok.byte(0u64) == '\'' && mut_tok.byte(mut_tok.len() - 1u64) == '\''))
+                {
+                    mut_tok = mut_tok[1u64..mut_tok.len() - 1u64].clone()
+                }
+                let mut_has_wild: bool = false
+                let ti: u64 = 0u64
+                while ti < mut_tok.len() {
+                    let b: u8 = mut_tok.byte(ti)
+                    if b == '*' || b == '?' || b == '!' {
+                        mut_has_wild = true
+                        break
+                    }
+                    ti += 1u64
+                }
+                if mut_tok.len() > 0u64 && !mut_has_wild && !bt_str_in_list_ci(out.view_of(), mut_tok) {
+                    out.push(mut_tok)
+                }
+            }
+        }
+        li += 1u64
+    }
+    out
+}
+
+/// Connections list: auto-discovered SSH config hosts first, then `[connections]` entries.
+priv fn bt_connection_list(cfg: BtConfig, ssh_hosts: [str]) -> Vec<BtConnectionItem> {
+    let out: Vec<BtConnectionItem> = Vec.with_capacity<BtConnectionItem>(ssh_hosts.len() + cfg.connections.len())
+    let names: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < ssh_hosts.len() {
+        let host: str = ssh_hosts[i].trim()
+        if host.len() > 0u64 && !bt_str_in_list_ci(names.view_of(), host) {
+            out.push(BtConnectionItem {
+                name: host.clone(),
+                command: bt_ssh_command(host),
+                source: "OpenSSH config".clone(),
+            })
+            names.push(host.clone())
+        }
+        i += 1u64
+    }
+    let c: u64 = 0u64
+    while c < cfg.connections.len() {
+        let nm: str = cfg.connections[c].name.trim()
+        let dest: str = cfg.connections[c].value.trim()
+        if nm.len() > 0u64 && dest.len() > 0u64 && !bt_str_in_list_ci(names.view_of(), nm) {
+            out.push(BtConnectionItem {
+                name: nm.clone(),
+                command: bt_ssh_command(dest),
+                source: "config.toml · connections".clone(),
+            })
+            names.push(nm.clone())
+        }
+        c += 1u64
+    }
+    out
+}
+
+/// Built-in starter snippets plus user `[snippets]` entries. Built-ins are platform-aware.
+priv fn bt_snippet_list(cfg: BtConfig, platform: ui.terminal.HostPlatform) -> Vec<BtSnippetItem> {
+    bt_snippet_list_os(cfg, bt_platform_is_windows(platform))
+}
+
+priv fn bt_snippet_list_os(cfg: BtConfig, is_windows: bool) -> Vec<BtSnippetItem> {
+    let out: Vec<BtSnippetItem> = Vec.with_capacity<BtSnippetItem>(8u64 + cfg.snippets.len())
+    out.push(BtSnippetItem { name: "Git status".clone(), command: "git status -sb".clone(), detail: "Short branch + working tree status".clone(), builtin: true })
+    out.push(BtSnippetItem { name: "Git log graph".clone(), command: "git log --oneline --graph --decorate -20".clone(), detail: "Recent history as a graph".clone(), builtin: true })
+    if is_windows {
+        out.push(BtSnippetItem { name: "Running processes".clone(), command: "Get-Process | Sort-Object CPU -Descending | Select-Object -First 15".clone(), detail: "Top processes by CPU (PowerShell)".clone(), builtin: true })
+        out.push(BtSnippetItem { name: "Listening ports".clone(), command: "Get-NetTCPConnection -State Listen".clone(), detail: "Open TCP listeners (PowerShell)".clone(), builtin: true })
+        out.push(BtSnippetItem { name: "Directory listing".clone(), command: "Get-ChildItem -Force".clone(), detail: "All files in the current directory".clone(), builtin: true })
+        out.push(BtSnippetItem { name: "System info".clone(), command: "Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,LastBootUpTime".clone(), detail: "OS version and uptime".clone(), builtin: true })
+    } else {
+        out.push(BtSnippetItem { name: "Disk usage".clone(), command: "df -h".clone(), detail: "Free space on all mounted filesystems".clone(), builtin: true })
+        out.push(BtSnippetItem { name: "Largest folders".clone(), command: "du -sh * 2>/dev/null | sort -h | tail -15".clone(), detail: "Biggest entries in the current directory".clone(), builtin: true })
+        out.push(BtSnippetItem { name: "Top processes".clone(), command: "ps aux | head -n 15".clone(), detail: "Process table snapshot".clone(), builtin: true })
+        out.push(BtSnippetItem { name: "Python web server".clone(), command: "python3 -m http.server 8000".clone(), detail: "Serve the current directory on :8000".clone(), builtin: true })
+    }
+    let names: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < out.len() {
+        names.push(out[i].name.clone())
+        i += 1u64
+    }
+    let c: u64 = 0u64
+    while c < cfg.snippets.len() {
+        let nm: str = cfg.snippets[c].name.trim()
+        let cmd: str = cfg.snippets[c].value.trim()
+        if nm.len() > 0u64 && cmd.len() > 0u64 && !bt_str_in_list_ci(names.view_of(), nm) {
+            out.push(BtSnippetItem { name: nm.clone(), command: cmd.clone(), detail: "Custom snippet · config.toml".clone(), builtin: false })
+            names.push(nm.clone())
+        }
+        c += 1u64
+    }
+    out
+}
+
+priv fn bfeat(mut out: Vec<BtFeatureRow>, group: str, name: str, detail: str, state: BtFeatureState) {
+    out.push(BtFeatureRow {
+        group: group.clone(), name: name.clone(), detail: detail.clone(), state,
+    })
+}
+
+/// Complete capability catalog shown in Settings → Features and mirrored in docs/FEATURES.md.
+/// `Included` = shipped and test-covered; `Partial` = a documented subset; `Roadmap` = not yet.
+priv fn bt_feature_catalog() -> Vec<BtFeatureRow> {
+    let out: Vec<BtFeatureRow> = Vec.with_capacity<BtFeatureRow>(64u64)
+    bfeat(mut out, "Tabs & Windows", "Tabs", "New, close, cycle, select by index, move left/right, tab island with overflow chevrons", .Included)
+    bfeat(mut out, "Tabs & Windows", "Split panes", "Horizontal/vertical binary-tree splits, directional focus, resize, equalize, zoom", .Included)
+    bfeat(mut out, "Tabs & Windows", "Duplicate tab", "Clone the active tab with its working directory and launch profile", .Included)
+    bfeat(mut out, "Tabs & Windows", "Reopen closed tab", "Restore the most recently closed tab with its working directory and launch command", .Included)
+    bfeat(mut out, "Tabs & Windows", "Close other tabs", "Close every background tab in the window, keeping the active tab", .Included)
+    bfeat(mut out, "Tabs & Windows", "Multiple windows", "Independent windows sharing the same multiplexer process", .Included)
+    bfeat(mut out, "Tabs & Windows", "Quick Terminal", "Global hotkey drop-down window with top/bottom/left/right/center placement and size control", .Included)
+    bfeat(mut out, "Tabs & Windows", "Focus mode", "Hide tab bar and status bar for a distraction-free terminal", .Included)
+    bfeat(mut out, "Tabs & Windows", "Fullscreen", "F11 / Cmd+Ctrl+F native fullscreen toggle", .Included)
+    bfeat(mut out, "Tabs & Windows", "Tab drag reordering", "Drag tabs with the pointer to rearrange or tear out into a new window", .Roadmap)
+    bfeat(mut out, "Tabs & Windows", "Saved sessions & layout restore", "Persist tabs, splits and running sessions across restarts", .Roadmap)
+    bfeat(mut out, "Tabs & Windows", "Native vertical tabs / sidebar", "Workspace tree sidebar with per-tab metadata and running jobs", .Roadmap)
+
+    bfeat(mut out, "Panes & Scrollback", "Split zoom", "Temporarily maximize the focused pane", .Included)
+    bfeat(mut out, "Panes & Scrollback", "Scrollback keyboard navigation", "Line, page, top and bottom scrolling actions with Shift+PageUp/PageDown defaults", .Included)
+    bfeat(mut out, "Panes & Scrollback", "Search in scrollback", "Live find bar with match count and case toggle", .Included)
+    bfeat(mut out, "Panes & Scrollback", "Copy scrollback", "Copy the entire buffer to the clipboard as plain text", .Included)
+    bfeat(mut out, "Panes & Scrollback", "Clear scrollback", "Clear the scrolled history while keeping the screen", .Included)
+    bfeat(mut out, "Panes & Scrollback", "Prompt jumping", "OSC 133 prompt marks with previous/next prompt navigation", .Included)
+    bfeat(mut out, "Panes & Scrollback", "Read-only mode", "Block keyboard, paste and mouse input while keeping output and scrolling", .Included)
+    bfeat(mut out, "Panes & Scrollback", "Vi copy mode", "Modal keyboard selection and motion like Alacritty/kitty", .Roadmap)
+    bfeat(mut out, "Panes & Scrollback", "Paste history & instant replay", "Browse recent clipboard entries and rewind erased output", .Roadmap)
+    bfeat(mut out, "Panes & Scrollback", "Command blocks", "Group input/output per command with exit codes, folding and sticky headers", .Partial)
+    bfeat(mut out, "Panes & Scrollback", "Semantic output selection", "Click to select a command's output using shell integration", .Roadmap)
+
+    bfeat(mut out, "Shell & Input", "Shell integration", "Bash, Zsh, Fish hooks for prompt marks, cwd, exit status", .Included)
+    bfeat(mut out, "Shell & Input", "Broadcast input", "Mirror typing, paste and IME commits to every pane in the active tab", .Included)
+    bfeat(mut out, "Shell & Input", "Kitty keyboard protocol", "Disambiguate, event types, alternate keys, report-all modes", .Included)
+    bfeat(mut out, "Shell & Input", "Bracketed paste & safe-paste prompts", "Multi-line / control-character paste confirmation", .Included)
+    bfeat(mut out, "Shell & Input", "IME & composition", "Preedit, commit and cursor placement for CJK input", .Included)
+    bfeat(mut out, "Shell & Input", "Mouse reporting", "SGR and legacy protocols for vim, tmux and TUI apps", .Included)
+    bfeat(mut out, "Shell & Input", "Autocomplete / hints mode", "Word completion from scrollback and keyboard URL hints", .Roadmap)
+    bfeat(mut out, "Shell & Input", "Command composer", "Multi-line editor with syntax highlighting for long prompts", .Roadmap)
+    bfeat(mut out, "Shell & Input", "Vi input mode for the prompt", "Edit the command line with vi keybindings inside the terminal itself", .Roadmap)
+
+    bfeat(mut out, "Profiles, Hosts & Snippets", "Launch profiles", "Default shell, PowerShell, cmd, Git Bash, WSL, Bash, Zsh, Fish, tmux + custom [profiles]", .Included)
+    bfeat(mut out, "Profiles, Hosts & Snippets", "Default profile", "Choose which profile opens for every new tab and window", .Included)
+    bfeat(mut out, "Profiles, Hosts & Snippets", "SSH host discovery", "Reads ~/.ssh/config Host aliases and connects in one click or from the palette", .Included)
+    bfeat(mut out, "Profiles, Hosts & Snippets", "Custom connections", "Named targets in [connections] for SSH, mosh or any command", .Included)
+    bfeat(mut out, "Profiles, Hosts & Snippets", "Snippets / workflows", "Built-in platform commands and custom [snippets] runnable in a new tab", .Included)
+    bfeat(mut out, "Profiles, Hosts & Snippets", "Command palette", "Searchable commands, themes, open tabs, profiles, hosts and snippets", .Included)
+    bfeat(mut out, "Profiles, Hosts & Snippets", "Built-in SFTP / Telnet / serial client", "Native file transfer and serial consoles like Tabby/WezTerm", .Roadmap)
+    bfeat(mut out, "Profiles, Hosts & Snippets", "Encrypted connection vault", "Store passwords, keys and jump hosts securely", .Roadmap)
+    bfeat(mut out, "Profiles, Hosts & Snippets", "Launch configurations", "Save named combinations of windows, panes and commands", .Roadmap)
+
+    bfeat(mut out, "Appearance", "1,340 Ghostty themes", "Antyam Dark/Light + 1,298 Ghostty themes, dark/light filter, shuffle, cycling", .Included)
+    bfeat(mut out, "Appearance", "Accent color presets", "Nine chrome accent colors applied live to tabs, chips, controls and selection", .Included)
+    bfeat(mut out, "Appearance", "Fonts & typography", "Family presets, size, line height, cell width, OpenType feature strings, specimen", .Included)
+    bfeat(mut out, "Appearance", "Background opacity / glass", "Opacity slider, translucent window and native glass on supported hosts", .Included)
+    bfeat(mut out, "Appearance", "Padding & inactive dimming", "Independent X/Y padding and unfocused split opacity", .Included)
+    bfeat(mut out, "Appearance", "Cursor styles", "Block, bar and underline cursor shapes", .Partial)
+    bfeat(mut out, "Appearance", "Background image", "Picture behind the terminal grid", .Roadmap)
+    bfeat(mut out, "Appearance", "Theme studio", "Create and name custom themes from an image palette in the GUI", .Roadmap)
+    bfeat(mut out, "Appearance", "Custom prompt builder", "Context chips for git, cwd, time and exit status", .Roadmap)
+
+    bfeat(mut out, "Rendering & VT", "Truecolor + 256 colors", "24-bit color, ANSI 16, bold/italic/dim/underline/curly/strike", .Included)
+    bfeat(mut out, "Rendering & VT", "Kitty graphics protocol", "Images, animations, placeholders, z-order and file transfers", .Included)
+    bfeat(mut out, "Rendering & VT", "Synchronized rendering", "DEC 2026 synchronized output for tear-free TUI frames", .Included)
+    bfeat(mut out, "Rendering & VT", "Hyperlinks", "OSC 8 hyperlinks with hover and Ctrl+click to open", .Included)
+    bfeat(mut out, "Rendering & VT", "Unicode & grapheme clustering", "Wide cells, emoji, combining marks, fallback fonts", .Included)
+    bfeat(mut out, "Rendering & VT", "Sixel graphics", "Full Sixel image protocol with palette decoding", .Partial)
+    bfeat(mut out, "Rendering & VT", "Scrollbars", "Native overlay scrollbar with draggable knob", .Partial)
+    bfeat(mut out, "Rendering & VT", "ReGIS vector graphics", "Contour-style vector drawing protocol", .Roadmap)
+    bfeat(mut out, "Rendering & VT", "Bidi text layout", "Right-to-left script reordering in the grid", .Partial)
+
+    bfeat(mut out, "Automation & Updates", "Command palette actions", "50+ actions across tabs, panes, themes, scrolling, view and updates", .Included)
+    bfeat(mut out, "Automation & Updates", "Self-updater", "Background GitHub release check, download, install and relaunch", .Included)
+    bfeat(mut out, "Automation & Updates", "Config hot reload", "Reload config from Settings or shortcut with validation", .Included)
+    bfeat(mut out, "Automation & Updates", "Ghostty import & config", "Import Ghostty config with backup + native TOML config", .Included)
+    bfeat(mut out, "Automation & Updates", "Ghostty +commands", "+list-themes, +list-keybinds, +list-actions, +list-colors, +show-config, +version", .Included)
+    bfeat(mut out, "Automation & Updates", "Control API / scripting", "CLI control of running workspaces, tabs, panes and buffers", .Partial)
+    bfeat(mut out, "Automation & Updates", "tmux control mode", "tmux -CC integration mapping tmux windows to native tabs", .Roadmap)
+    bfeat(mut out, "Automation & Updates", "AI command suggestions & agent", "Natural-language command generation and chat", .Roadmap)
+
+    bfeat(mut out, "Platform & Access", "Windows, Linux, macOS", "Native backends: Win32/D3D12/ConPTY, Wayland/X11+wgpu, AppKit/Metal", .Included)
+    bfeat(mut out, "Platform & Access", "Packaged installers", "NSIS setup.exe, MSI, .deb, tar.gz, .dmg, .pkg, .app bundle", .Included)
+    bfeat(mut out, "Platform & Access", "Remote WebSocket sessions", "--ws to /api/pty hosts with optional auth", .Included)
+    bfeat(mut out, "Platform & Access", "Accessibility / UIA", "Accessible roles, labels and live announcements", .Included)
+    bfeat(mut out, "Platform & Access", "Terminal Inspector", "Live renderer/VT snapshot drawer for debugging", .Included)
+    bfeat(mut out, "Platform & Access", "Headless screenshots", "--screenshot for demos and real PTY runs", .Included)
+    bfeat(mut out, "Platform & Access", "AppleScript / Python API", "Platform automation dictionaries", .Roadmap)
+    bfeat(mut out, "Platform & Access", "Mobile companion", "Browse and type into sessions from a phone", .Roadmap)
+    out
+}

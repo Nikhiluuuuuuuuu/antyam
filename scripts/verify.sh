@@ -1,5 +1,5 @@
 #!/bin/sh
-# Full local verification: type-check, 181-test suite, CLI conformance, release build,
+# Full local verification: type-check, 188-test suite, CLI conformance, release build,
 # headless screenshots (renderer demo + real PTY command), and optional Windows artifact check.
 set -eu
 
@@ -23,7 +23,7 @@ ANTYAM_BIN="$ROOT/dist/antyam-linux" scripts/conformance.sh
 
 echo "== headless screenshots =="
 BIN="$ROOT/dist/antyam-linux"
-for mode in terminal settings about palette splits inspector; do
+for mode in terminal settings about palette splits inspector profiles connections snippets features; do
   "$BIN" --demo --headless-mode "$mode" --screenshot "dist/screenshots/demo-$mode.png" >/dev/null 2>&1 || \
     echo "warn: screenshot $mode failed (needs a wgpu/Vulkan adapter)" >&2
 done

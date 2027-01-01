@@ -131,12 +131,16 @@ priv const TEXT_SPECIMEN_HEIGHT_PT: f32 = 116.0
 priv const SLIDER_WIDTH_PT: f32 = 88.0
 priv const CH_TAB_LABEL_CHARS: u64 = 64u64
 
-priv const CH_SETTINGS_TABS: [BtSettingsTab; 6] = [
+priv const CH_SETTINGS_TABS: [BtSettingsTab; 10] = [
     BtSettingsTab.Appearance,
     BtSettingsTab.Typography,
     BtSettingsTab.Terminal,
     BtSettingsTab.Behavior,
     BtSettingsTab.Keybindings,
+    BtSettingsTab.Profiles,
+    BtSettingsTab.Connections,
+    BtSettingsTab.Snippets,
+    BtSettingsTab.Features,
     BtSettingsTab.About,
 ]
 
@@ -147,6 +151,10 @@ priv enum BtSettingsTab {
     Terminal,
     Behavior,
     Keybindings,
+    Profiles,
+    Connections,
+    Snippets,
+    Features,
     About,
 }
 
@@ -212,6 +220,13 @@ priv enum BtMsg {
     PalettePick(u64),
     ConfirmAccept,
     ConfirmCancel,
+    OpenProfile(u64),
+    ConnectHost(u64),
+    RunSnippet(u64),
+    SetDefaultProfile(u64),
+    SetAccent(u64),
+    ToggleReadOnly,
+    ToggleFocusMode,
 }
 
 /// Active `OSC 9;4` progress bar state retained per pane.
@@ -234,6 +249,7 @@ priv struct BtPaneEntry {
     notif_buf: Vec<DmNotifPending>,
     a11y_tracker: DmA11yTracker,
     shell: str = "",
+    cmd: str = "",
     priv progress: Option<PaneProgress> = .None,
     priv pointer_cursor: Option<ui.PointerCursor> = .None,
 }
@@ -275,6 +291,15 @@ priv struct BtWinModel {
     update_version: str = "",
     update_path: str = "",
     update_message: str = "",
+    /// SSH `Host` aliases discovered from `~/.ssh/config` for the Connections tab/palette.
+    ssh_hosts: Vec<str> = [],
+    /// Read-only mode blocks typing, paste and mouse buttons while output and scrolling continue.
+    read_only: bool = false,
+    /// Focus mode hides the tab bar and status bar.
+    focus_mode: bool = false,
+    /// Recently closed tabs (cwd + command) for Reopen Closed Tab (most recent last, capped at 12).
+    closed_cwds: Vec<str> = [],
+    closed_cmds: Vec<str> = [],
 }
 
 /// Compact theme snapshot carried across chrome draw helpers.
@@ -285,6 +310,8 @@ priv struct ChPalette {
     focused: bool,
     /// The desktop shows through the window, so bar surfaces drop part of their fill.
     priv translucent: bool = false,
+    /// Optional hex accent override from `accent_color`; `.None` uses the Ember default.
+    priv accent: Option<vt.Rgb> = .None,
 }
 
 /// Returns the index of `id` in `panes`, or `.None` when absent.
@@ -310,7 +337,7 @@ priv fn ch_overlay_top_pad(m: BtWinModel) -> f32 {
 priv const CH_STATUS_BAR_H_PT: f32 = 26.0
 
 priv fn bt_status_bar_height(m: BtWinModel) -> f32 {
-    if m.is_quick || !std.f32.is_finite(m.win_h) || m.win_h < 140.0 {
+    if m.is_quick || m.focus_mode || !std.f32.is_finite(m.win_h) || m.win_h < 140.0 {
         return 0.0
     }
     CH_STATUS_BAR_H_PT
@@ -318,14 +345,17 @@ priv fn bt_status_bar_height(m: BtWinModel) -> f32 {
 
 /// Returns the logical height in points of the top titlebar / tab bar for `m`.
 priv fn bt_chrome_bar_height(m: BtWinModel) -> f32 {
+    if m.focus_mode {
+        return 0.0
+    }
     if m.is_quick {
         if m.ws.tabs.len() > 1u64 { CH_QUICK_TABBAR_H_PT } else { 0.0 }
     } else if ch_has_right_caption(m) {
         BT_WIN_TABBAR_H_PT
-    } else if m.top_inset > 0.0 || m.ws.tabs.len() > 1u64 {
-        BT_TABBAR_H_PT
     } else {
-        0.0
+        // The unified command bar stays visible even with a single tab so titles, new-tab and
+        // command-palette controls are always one click away.
+        BT_TABBAR_H_PT
     }
 }
 
@@ -605,6 +635,10 @@ priv fn ch_settings_tab_label(tab: BtSettingsTab) -> str {
         .Terminal => "Terminal",
         .Behavior => "Behavior",
         .Keybindings => "Shortcuts",
+        .Profiles => "Profiles",
+        .Connections => "Connections",
+        .Snippets => "Snippets",
+        .Features => "Features",
         .About => "About",
     }
 }
@@ -638,13 +672,26 @@ priv fn ch_bg(pal: ChPalette, a: f32) -> ui.Color {
 
 /// Signature crimson for carets, unread dots, active navigation icons, focus ticks, and progress.
 priv fn ch_accent(pal: ChPalette, a: f32) -> ui.Color {
-    ch_tone(pal, 0xFF6B5E, 0xC92B26).with_alpha(a)
+    match pal.accent {
+        .Some(rgb) => {
+            let base: ui.Color = ui.terminal.srgb_to_ui(rgb, 1.0)
+            let tuned: ui.Color = if pal.is_dark { base } else { ui.Color.over_srgb(base, shade(1.0), 0.22) }
+            tuned.with_alpha(a)
+        }
+        .None => ch_tone(pal, 0xFF6B5E, 0xC92B26).with_alpha(a),
+    }
 }
 
 /// Velvety garnet for filled active controls (switches and slider tracks); clears 3:1 vs dark cards
 /// and 4.5:1 vs white.
 priv fn ch_accent_fill(pal: ChPalette) -> ui.Color {
-    ch_tone(pal, 0xE8503F, 0xC92B26)
+    match pal.accent {
+        .Some(rgb) => {
+            let base: ui.Color = ui.terminal.srgb_to_ui(rgb, 1.0)
+            if pal.is_dark { base } else { ui.Color.over_srgb(base, shade(1.0), 0.22) }
+        }
+        .None => ch_tone(pal, 0xE8503F, 0xC92B26),
+    }
 }
 
 priv fn ch_white(a: f32) -> ui.Color {
@@ -946,6 +993,12 @@ priv fn ch_symbol(
             "trash" => "⌫",
             "chevron.left" => "‹",
             "chevron.right" => "›",
+            "paintpalette" => "◈",
+            "sidebar.right" => "▥",
+            "antenna.radiowaves.left.and.right" => "((•))",
+            "arrow.triangle.2.circlepath" => "↻",
+            "bolt.fill" => "⚡",
+            "lock.fill" => "🔒",
             _ => "◇",
         }
         // Linux and Windows truncate single-line runs wider than boxes past 20 pt, so scale large
@@ -1152,6 +1205,25 @@ priv fn ch_draw_bar_actions(mut v: ui.View<BtMsg>, pal: ChPalette, bar: BarMetri
     }
 }
 
+/// Compact brand mark: ember-tinted rounded square carrying the terminal-prompt glyph `>▮`.
+priv fn ch_draw_brand_mark(mut v: ui.View<BtMsg>, pal: ChPalette, size: f32) {
+    v.row("brand_mark", ui.Box {
+        w: .Fixed { pt: size }, h: .Fixed { pt: size }, align: .Center, justify: .Center, gap: 1.0,
+        style: v.style(ui.Style {
+            corners: .Squircle, radius: 6.0,
+            bg: .Some(ch_accent(pal, if pal.is_dark { 0.18 } else { 0.12 })),
+            border: .Some(ch_accent(pal, if pal.is_dark { 0.55 } else { 0.45 })), border_w: HAIRLINE_PT,
+        }),
+    }) { mut v =>
+        v.decorative()
+        ch_symbol(mut v, "chevron.right", size * 0.70, size * 0.64, ch_accent(pal, 1.0), false)
+        v.rect("cursor", ui.Box {
+            w: .Fixed { pt: size * 0.16 }, h: .Fixed { pt: size * 0.46 },
+            style: v.style(ui.Style { corners: .Rounded, radius: 1.5, bg: .Some(ch_accent(pal, 1.0)) }),
+        })
+    }
+}
+
 /// Single-tab title, optically centered across the full window width using symmetric side guards
 /// that clear both the traffic lights and the trailing action cluster.
 priv fn draw_bar_title(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v: ui.View<BtMsg>) {
@@ -1179,6 +1251,8 @@ priv fn draw_bar_title(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v: ui
             return
         }
         v.spacer("bt_title_lead", .Fixed { pt: lead_pad }, .Fixed { pt: 1.0 })
+        ch_draw_brand_mark(mut v, pal, 20.0)
+        v.spacer("bt_brand_gap", .Fixed { pt: 7.0 }, .Fixed { pt: 1.0 })
         v.text_box("bt_title", shown, .Fill, .Hug, v.style(ui.Style {
             color: .Some(if pal.focused { ch_quiet(pal) } else { ch_muted(pal) }),
             font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Left),
@@ -1203,11 +1277,14 @@ priv fn draw_bar_title(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v: ui
     if known {
         v.spacer("bt_title_lead", .Fixed { pt: guard - bar.left_padding }, .Fixed { pt: 1.0 })
     }
-    v.text_box("bt_title", shown, .Fill, .Hug, v.style(ui.Style {
-        color: .Some(if pal.focused { ch_quiet(pal) } else { ch_muted(pal) }),
-        font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center),
-        text_align: .Some(.Center), text_trim: .Cap,
-    }))
+    v.row("bt_title_group", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+        ch_draw_brand_mark(mut v, pal, 22.0)
+        v.text_box("bt_title", shown, .Hug, .Hug, v.style(ui.Style {
+            color: .Some(if pal.focused { ch_quiet(pal) } else { ch_muted(pal) }),
+            font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center),
+            text_align: .Some(.Center), text_trim: .Cap,
+        }))
+    }
     if known {
         v.spacer("bt_title_trail", .Fixed { pt: guard - right_used }, .Fixed { pt: 1.0 })
     } else {
@@ -1224,9 +1301,19 @@ priv fn shows_split(m: BtWinModel) -> bool {
 priv fn bt_draw_tab_bar(m: BtWinModel, pal: ChPalette, bar_h: f32, mut v: ui.View<BtMsg>) {
     let tab_count: u64 = m.ws.tabs.len()
     let bar = bar_metrics(m)
+    let bar_bg: ui.Color = ground_fill(m, pal)
+    let bar_style: ui.Style = if pal.translucent {
+        ui.Style { bg: .Some(bar_bg), clip_children: true }
+    } else {
+        let tinted_top: ui.Color = ui.Color.over_srgb(bar_bg, ch_accent(pal, 1.0), if pal.is_dark { 0.075 } else { 0.045 })
+        ui.Style {
+            bg: .Some(bar_bg), clip_children: true,
+            gradient: .Some(ui.Gradient { from: tinted_top, to: bar_bg, vertical: true, rim_alpha: 0.0 }),
+        }
+    }
     v.stack("bt_bar_wrap", ui.Box {
         w: .Fill, h: .Fixed { pt: bar_h },
-        style: v.style(ui.Style { bg: .Some(ground_fill(m, pal)), clip_children: true }),
+        style: v.style(bar_style),
     }) { mut v =>
         v.row("bt_bar", ui.Box {
             w: .Fill, h: .Fill, align: .Center,
@@ -1480,10 +1567,12 @@ priv fn bt_draw_tab_strip(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v:
                 ui.Color.clear()
             }
             let tab_style = if is_active {
+                let grad_from: ui.Color = ch_accent(pal, if pal.is_dark { 0.22 } else { 0.13 })
                 ui.Style {
                     corners: .Capsule, clip_children: true,
                     bg: .Some(rest_fill), hover_bg: .Some(hover_fill), pressed_bg: .Some(filled(pal, track_fill, FILL_PRESS)),
-                    border: .Some(ch_accent(pal, if pal.focused { 0.50 } else { 0.22 })), border_w: HAIRLINE_PT,
+                    gradient: .Some(ui.Gradient { from: grad_from, to: rest_fill, vertical: true, rim_alpha: 0.0 }),
+                    border: .Some(ch_accent(pal, if pal.focused { 0.55 } else { 0.24 })), border_w: HAIRLINE_PT,
                     shadow_blur: if pal.is_dark { 0.0 } else { 6.0 },
                     shadow_dy: if pal.is_dark { 0.0 } else { 1.0 },
                     shadow_alpha: if pal.is_dark || !pal.focused { 0.0 } else { 0.12 },
@@ -1865,6 +1954,18 @@ priv fn ch_command_symbol(action: BtAction) -> str {
         .FontIncrease => "textformat.size.larger",
         .FontDecrease => "textformat.size.smaller",
         .FontReset => "textformat.size",
+        .NewProfile(_) => "terminal",
+        .ConnectHost(_) => "antenna.radiowaves.left.and.right",
+        .RunSnippet(_) => "bolt.fill",
+        .DuplicateTab => "plus.square.on.square",
+        .ReopenClosedTab => "arrow.clockwise",
+        .CloseOtherTabs => "xmark.square",
+        .ScrollLineUp | .ScrollPageUp => "arrow.up",
+        .ScrollLineDown | .ScrollPageDown => "arrow.down",
+        .ScrollTop => "arrow.up.to.line",
+        .ScrollBottom => "arrow.down.to.line",
+        .ToggleReadOnly => "lock.fill",
+        .ToggleFocusMode => "arrow.up.left.and.arrow.down.right",
         .Unbound | .OpenPalette | .SendText(_) => "command",
     }
 }
@@ -2782,6 +2883,63 @@ priv fn draw_theme_list(
     }
 }
 
+priv fn ch_accent_preset_index(m: BtWinModel) -> u64 {
+    let cur: str = m.cfg.accent_color.trim()
+    if cur.len() == 0u64 {
+        return 0u64
+    }
+    let i: u64 = 0u64
+    while i < BT_ACCENT_PRESETS.len() {
+        if std.text.eq_ignore_ascii_case(BT_ACCENT_PRESETS[i].1, cur) {
+            return i
+        }
+        i += 1u64
+    }
+    0u64
+}
+
+priv fn draw_accent_settings(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
+    let selected: u64 = ch_accent_preset_index(m)
+    let selected_name: str = BT_ACCENT_PRESETS[selected].0.clone()
+    v.col("accent", ui.Box.col(6.0)) { mut v =>
+        ch_section_label(mut v, pal, "Accent color")
+        v.col("accent_card", ui.Box {
+            gap: 8.0, pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 10.0, right: SETTINGS_ROW_PADDING_PT, bottom: 10.0 },
+            style: v.style(card_style(pal)),
+        }) { mut v =>
+            v.row("accent_top", ui.Box { w: .Fill, align: .Center, gap: 8.0 }) { mut v =>
+                v.text_box("label", "Chrome accent", .Fill, .Hug, ch_text_style(mut v, ch_quiet(pal), 12.0, ui.FACE_REGULAR))
+                v.text("value", selected_name, ch_text_style(mut v, ch_ink(pal), 11.5, ui.FACE_SEMIBOLD))
+            }
+            v.row("swatches", ui.Box { gap: 7.0, align: .Center }) { mut v =>
+                let i: u64 = 0u64
+                while i < BT_ACCENT_PRESETS.len() {
+                    let .Some(rgb) = bt_parse_hex_color(BT_ACCENT_PRESETS[i].1) else { i += 1u64; continue }
+                    let ink: ui.Color = ui.terminal.srgb_to_ui(rgb, 1.0)
+                    let is_sel: bool = i == selected
+                    v.stack_ix(i, ui.Box {
+                        w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center,
+                        style: v.style(ui.Style {
+                            corners: .Circle, bg: .Some(ink),
+                            border: .Some(if is_sel { ch_ink(pal) } else { rim_color(pal, 0.10, 0.10) }),
+                            border_w: if is_sel { 2.0 } else { HAIRLINE_PT },
+                            hover_border: .Some(ch_ink(pal)),
+                        }),
+                    }) { mut v =>
+                        v.on_click(.SetAccent(i))
+                        v.describe(ch_selection(is_sel), "")
+                        v.describe_label(BT_ACCENT_PRESETS[i].0)
+                        if is_sel {
+                            ch_symbol(mut v, "checkmark", 12.0, 9.5, ch_white(0.95), true)
+                        }
+                    }
+                    i += 1u64
+                }
+            }
+        }
+    }
+}
+
 priv fn draw_window_settings(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
     v.col("window", ui.Box.col(6.0)) { mut v =>
         ch_section_label(mut v, pal, "Window")
@@ -2795,6 +2953,7 @@ priv fn draw_window_settings(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
                 m.cfg.unfocused_split_opacity, .Unfocused)
         }
     }
+    draw_accent_settings(m, pal, mut v)
 }
 
 /// `height` is the room for wide content, where the theme column runs as tall as the preview and
@@ -2822,7 +2981,7 @@ priv fn bt_settings_appearance(
         return
     }
     // Window group: 16 pt heading + 6 pt gap + 3 x 40 pt rows + 2 x 0.5 pt dividers = 143 pt.
-    let preview_h = std.f32.max(160.0, height - 159.0)
+    let preview_h = std.f32.max(140.0, height - 159.0 - 86.0)
     v.row("appearance", ui.Box { h: .Fixed { pt: height }, gap: 16.0 }) { mut v =>
         draw_theme_list(mut v, pal, wants_dark, current, .Fixed { pt: SETTINGS_LIST_WIDTH_PT }, .Fill)
         v.col("detail", ui.Box.col(16.0)) { mut v =>
@@ -3106,6 +3265,229 @@ priv fn bt_settings_keybindings(m: BtWinModel, pal: ChPalette, mut v: ui.View<Bt
     }
 }
 
+/// Small rounded status pill used by Profiles and Features.
+priv fn ch_pill_badge(mut v: ui.View<BtMsg>, key: str, pal: ChPalette, label: str, ink: ui.Color, wash: ui.Color) {
+    v.row(key, ui.Box {
+        w: .Hug, h: .Fixed { pt: 18.0 }, align: .Center, pad: ui.Insets.xy(7.0, 0.0),
+        style: v.style(ui.Style { corners: .Capsule, bg: .Some(wash) }),
+    }) { mut v =>
+        v.text("t", label, v.style(ui.Style {
+            color: .Some(ink), font: ui.Font.sized(10.0, ui.FACE_SEMIBOLD), text_trim: .Cap,
+        }))
+    }
+}
+
+/// Settings → Profiles: built-in platform shells and custom `[profiles]` with one-click launch.
+priv fn bt_settings_profiles(m: BtWinModel, pal: ChPalette, width: f32, mut v: ui.View<BtMsg>) {
+    let profiles: Vec<BtProfile> = bt_profile_list(m.cfg, m.platform)
+    let def_idx: u64 = bt_default_profile_index(profiles.view_of(), m.cfg.default_profile)
+    let def_name: str = profiles[def_idx].name.clone()
+    v.col("profiles", ui.Box.col(6.0)) { mut v =>
+        ch_section_label(mut v, pal, "Launch profiles")
+        v.col("intro", ui.Box {
+            gap: 4.0, pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 12.0), style: v.style(card_style(pal)),
+        }) { mut v =>
+            v.text("head", "Default: ${def_name}", ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_SEMIBOLD))
+            v.text_box("hint", "New tabs, splits and windows open with the default profile. Add custom profiles in config.toml under [profiles] (name = \"command\").", .Fill, .Hug,
+                v.style(ui.Style { color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) }))
+        }
+        v.col("rows", ch_group_box(mut v, pal)) { mut v =>
+            let i: u64 = 0u64
+            while i < profiles.len() {
+                if i > 0u64 { ch_inset_divider(mut v, "div", pal) }
+                v.row_ix(i, ui.Box {
+                    h: .Fixed { pt: 50.0 }, gap: 8.0, align: .Center,
+                    pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 0.0, right: 10.0, bottom: 0.0 },
+                }) { mut v =>
+                    v.col("info", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.row("name_row", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                            v.text("name", profiles[i].name, ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_MEDIUM))
+                            if i == def_idx {
+                                ch_pill_badge(mut v, "default_badge", pal, "Default", ch_accent(pal, 1.0), ch_accent(pal, 0.14))
+                            }
+                        }
+                        let detail: str = std.text.concat(profiles[i].detail.clone(),
+                            if profiles[i].command.len() > 0u64 { std.text.concat(" · ", profiles[i].command.clone()) } else { "".clone() })
+                        v.text_box("detail", detail, .Fill, .Hug, v.style(ui.Style {
+                            color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.0, ui.FACE_MONO), text_trim: .Cap,
+                        }))
+                    }
+                    if i != def_idx {
+                        draw_small_button(mut v, pal, "Set default", "Set default profile", .SetDefaultProfile(i))
+                    }
+                    draw_small_button(mut v, pal, "Open", "Open profile in new tab", .OpenProfile(i))
+                }
+                i += 1u64
+            }
+        }
+    }
+}
+
+/// Settings → Connections: OpenSSH config hosts plus `[connections]` entries.
+priv fn bt_settings_connections(m: BtWinModel, pal: ChPalette, width: f32, mut v: ui.View<BtMsg>) {
+    let conns: Vec<BtConnectionItem> = bt_connection_list(m.cfg, m.ssh_hosts.view_of())
+    v.col("connections", ui.Box.col(6.0)) { mut v =>
+        ch_section_label(mut v, pal, "SSH & remote connections")
+        v.col("intro", ui.Box {
+            gap: 4.0, pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 12.0), style: v.style(card_style(pal)),
+        }) { mut v =>
+            v.text("head", "${conns.len()} connection(s) available", ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_SEMIBOLD))
+            v.text_box("hint", "Hosts are discovered from ~/.ssh/config automatically. Add named targets in config.toml under [connections] (name = \"user@host\" or a full command). Connecting opens a new tab.", .Fill, .Hug,
+                v.style(ui.Style { color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) }))
+        }
+        if conns.len() == 0u64 {
+            v.col("empty", ui.Box {
+                gap: 4.0, pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 14.0), style: v.style(card_style(pal)),
+            }) { mut v =>
+                v.text("t", "No hosts discovered yet", ch_text_style(mut v, ch_quiet(pal), 12.0, ui.FACE_MEDIUM))
+                v.text_box("d", "Add Host entries to ~/.ssh/config or define [connections] in config.toml, then reload config.", .Fill, .Hug,
+                    v.style(ui.Style { color: .Some(ch_muted(pal)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) }))
+            }
+        } else {
+            v.col("rows", ch_group_box(mut v, pal)) { mut v =>
+                let i: u64 = 0u64
+                while i < conns.len() {
+                    if i > 0u64 { ch_inset_divider(mut v, "div", pal) }
+                    v.row_ix(i, ui.Box {
+                        h: .Fixed { pt: 48.0 }, gap: 8.0, align: .Center,
+                        pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 0.0, right: 10.0, bottom: 0.0 },
+                    }) { mut v =>
+                        v.col("info", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                            v.text("name", conns[i].name, ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_MEDIUM))
+                            let sub: str = std.text.concat(conns[i].source.clone(), std.text.concat(" · ", conns[i].command.clone()))
+                            v.text_box("sub", sub, .Fill, .Hug, v.style(ui.Style {
+                                color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.0, ui.FACE_MONO), text_trim: .Cap,
+                            }))
+                        }
+                        draw_small_button(mut v, pal, "Connect", "Connect in new tab", .ConnectHost(i))
+                    }
+                    i += 1u64
+                }
+            }
+        }
+    }
+}
+
+/// Settings → Snippets: built-in starter workflows plus custom `[snippets]`.
+priv fn bt_settings_snippets(m: BtWinModel, pal: ChPalette, width: f32, mut v: ui.View<BtMsg>) {
+    let items: Vec<BtSnippetItem> = bt_snippet_list(m.cfg, m.platform)
+    v.col("snippets", ui.Box.col(6.0)) { mut v =>
+        ch_section_label(mut v, pal, "Snippets & workflows")
+        v.col("intro", ui.Box {
+            gap: 4.0, pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 12.0), style: v.style(card_style(pal)),
+        }) { mut v =>
+            v.text("head", "${items.len()} snippet(s) ready to run", ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_SEMIBOLD))
+            v.text_box("hint", "Runs in a new tab at the current directory. Add your own commands in config.toml under [snippets] (name = \"command\").", .Fill, .Hug,
+                v.style(ui.Style { color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) }))
+        }
+        v.col("rows", ch_group_box(mut v, pal)) { mut v =>
+            let i: u64 = 0u64
+            while i < items.len() {
+                if i > 0u64 { ch_inset_divider(mut v, "div", pal) }
+                v.row_ix(i, ui.Box {
+                    h: .Fixed { pt: 50.0 }, gap: 8.0, align: .Center,
+                    pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 0.0, right: 10.0, bottom: 0.0 },
+                }) { mut v =>
+                    v.col("info", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.row("name_row", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                            v.text("name", items[i].name, ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_MEDIUM))
+                            if items[i].builtin {
+                                ch_pill_badge(mut v, "builtin_badge", pal, "Built-in", ch_quiet(pal), tinted(pal, card_fill(pal), 0.08, 0.05))
+                            }
+                        }
+                        v.text_box("cmd", items[i].command, .Fill, .Hug, v.style(ui.Style {
+                            color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.0, ui.FACE_MONO), text_trim: .Cap,
+                        }))
+                    }
+                    draw_small_button(mut v, pal, "Run", "Run snippet in new tab", .RunSnippet(i))
+                }
+                i += 1u64
+            }
+        }
+    }
+}
+
+priv fn ch_feature_state_label(state: BtFeatureState) -> str {
+    match state {
+        .Included => "Included",
+        .Partial => "Partial",
+        .Roadmap => "Roadmap",
+    }
+}
+
+/// Settings → Features: the full capability catalog with live counts and quick actions.
+priv fn bt_settings_features(m: BtWinModel, pal: ChPalette, width: f32, mut v: ui.View<BtMsg>) {
+    let rows: Vec<BtFeatureRow> = bt_feature_catalog()
+    let included: u64 = 0u64
+    let partial: u64 = 0u64
+    let roadmap: u64 = 0u64
+    let groups: Vec<str> = Vec.new<str>()
+    let i: u64 = 0u64
+    while i < rows.len() {
+        if rows[i].state is .Included { included += 1u64 }
+        if rows[i].state is .Partial { partial += 1u64 }
+        if rows[i].state is .Roadmap { roadmap += 1u64 }
+        if !bt_str_in_list_ci(groups.view_of(), rows[i].group) {
+            groups.push(rows[i].group.clone())
+        }
+        i += 1u64
+    }
+    v.col("features", ui.Box.col(6.0)) { mut v =>
+        ch_section_label(mut v, pal, "Capability catalog")
+        v.col("hero", ui.Box {
+            gap: 8.0, pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 12.0), style: v.style(card_style(pal)),
+        }) { mut v =>
+            v.text("head", "${included} included · ${partial} partial · ${roadmap} roadmap · ${rows.len()} capabilities", ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_SEMIBOLD))
+            v.text_box("hint", "Every capability across this release and the remaining competitor gaps is listed here. Included features are implemented and test-covered in this version.", .Fill, .Hug,
+                v.style(ui.Style { color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) }))
+            v.row("quick", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                draw_small_button(mut v, pal, "Command Palette", "Open command palette", .OpenPalette)
+                draw_small_button(mut v, pal, "Read-Only", "Toggle read-only mode", .ToggleReadOnly)
+                draw_small_button(mut v, pal, "Focus Mode", "Toggle focus mode", .ToggleFocusMode)
+                draw_small_button(mut v, pal, "Check Updates", "Check for updates", .CheckForUpdates)
+            }
+        }
+        let g: u64 = 0u64
+        while g < groups.len() {
+            let group: str = groups[g].clone()
+            v.col_ix(g, ui.Box.col(6.0)) { mut v =>
+                ch_section_label(mut v, pal, group)
+                v.col("rows", ch_group_box(mut v, pal)) { mut v =>
+                    let first: bool = true
+                    let j: u64 = 0u64
+                    while j < rows.len() {
+                        if rows[j].group != group {
+                            j += 1u64
+                            continue
+                        }
+                        if !first { ch_inset_divider(mut v, "div", pal) }
+                        first = false
+                        v.row_ix(j, ui.Box {
+                            h: .Fixed { pt: 50.0 }, gap: 8.0, align: .Center,
+                            pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 0.0, right: 12.0, bottom: 0.0 },
+                        }) { mut v =>
+                            v.col("info", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                v.text("name", rows[j].name, ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_MEDIUM))
+                                v.text_box("detail", rows[j].detail, .Fill, .Hug, v.style(ui.Style {
+                                    color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.0, ui.FACE_REGULAR), text_trim: .Cap,
+                                }))
+                            }
+                            let label: str = ch_feature_state_label(rows[j].state)
+                            match rows[j].state {
+                                .Included => ch_pill_badge(mut v, "state", pal, label, ch_accent(pal, 1.0), ch_accent(pal, 0.14)),
+                                .Partial => ch_pill_badge(mut v, "state", pal, label, ch_tone_ink(pal, .Warning), ch_tone_wash(pal, .Warning)),
+                                .Roadmap => ch_pill_badge(mut v, "state", pal, label, ch_muted(pal), tinted(pal, card_fill(pal), 0.06, 0.04)),
+                            }
+                        }
+                        j += 1u64
+                    }
+                }
+            }
+            g += 1u64
+        }
+    }
+}
+
 priv fn draw_about_kv(mut v: ui.View<BtMsg>, pal: ChPalette, key: str, value: str) {
     v.row(std.text.concat("kv_", key), ui.Box {
         min_h: 40.0, align: .Center, gap: 10.0, pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 0.0),
@@ -3189,6 +3571,10 @@ priv fn ch_nav_symbol(tab: BtSettingsTab) -> str {
         .Terminal => "terminal",
         .Behavior => "slider.horizontal.3",
         .Keybindings => "keyboard",
+        .Profiles => "terminal",
+        .Connections => "antenna.radiowaves.left.and.right",
+        .Snippets => "bolt.fill",
+        .Features => "checkmark.circle.fill",
         .About => "info.circle.fill",
     }
 }
@@ -3422,6 +3808,10 @@ priv fn ch_settings_body(
                 .Terminal => bt_settings_terminal(m, pal, width, mut v),
                 .Behavior => bt_settings_behavior(m, pal, width, mut v),
                 .Keybindings => bt_settings_keybindings(m, pal, mut v),
+                .Profiles => bt_settings_profiles(m, pal, width, mut v),
+                .Connections => bt_settings_connections(m, pal, width, mut v),
+                .Snippets => bt_settings_snippets(m, pal, width, mut v),
+                .Features => bt_settings_features(m, pal, width, mut v),
                 .About => bt_settings_about(m, pal, width, mut v),
             }
         }
@@ -3707,9 +4097,17 @@ priv fn bt_status_update_label(m: BtWinModel) -> (str, bool) {
 /// Bottom status strip: brand mark, active cwd, broadcast/update/theme chips.
 priv fn bt_draw_status_bar(m: BtWinModel, pal: ChPalette, h: f32, mut v: ui.View<BtMsg>) {
     let status_bg: Option<ui.Color> = if pal.translucent { .None } else { .Some(ch_status_fill(pal)) }
+    let status_style: ui.Style = if pal.translucent {
+        ui.Style { bg: .None }
+    } else {
+        ui.Style {
+            bg: status_bg,
+            gradient: .Some(ui.Gradient { from: ch_status_fill(pal), to: ui.Color.over_srgb(ch_status_fill(pal), ch_accent(pal, 1.0), if pal.is_dark { 0.03 } else { 0.02 }), vertical: false, rim_alpha: 0.0 }),
+        }
+    }
     v.col("bt_status_wrap", ui.Box {
         w: .Fill, h: .Fixed { pt: h },
-        style: v.style(ui.Style { bg: status_bg }),
+        style: v.style(status_style),
     }) { mut v =>
         ch_hairline_h(mut v, "top_line", pal, 0.12)
         v.row("bt_status", ui.Box {
@@ -3735,6 +4133,15 @@ priv fn bt_draw_status_bar(m: BtWinModel, pal: ChPalette, h: f32, mut v: ui.View
             }
             if m.broadcast_input {
                 draw_status_chip(mut v, pal, "chip_broadcast", "● Broadcast input", "Broadcast input on — click to turn off", .ToggleBroadcast, true)
+            }
+            if m.read_only {
+                draw_status_chip(mut v, pal, "chip_readonly", "Read-only", "Read-only mode on — click to turn off", .ToggleReadOnly, true)
+            }
+            let profiles: Vec<BtProfile> = bt_profile_list(m.cfg, m.platform)
+            let def_idx: u64 = bt_default_profile_index(profiles.view_of(), m.cfg.default_profile)
+            if def_idx > 0u64 {
+                let plabel: str = std.text.concat("Profile · ", profiles[def_idx].name.clone())
+                draw_status_chip(mut v, pal, "chip_profile", plabel, "Default profile — open Profiles settings", .SettingsTab(.Profiles), false)
             }
             if m.update_state == "ready" && !m.update_version.is_empty() {
                 let u = std.text.concat("Update ", std.text.concat(m.update_version, " · Restart"))
@@ -3763,6 +4170,7 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
         is_dark: m.is_dark,
         focused: m.is_focused,
         translucent: bt_effective_bg_alpha(m.cfg) < 1.0,
+        accent: bt_parse_hex_color(m.cfg.accent_color),
     }
     let bar_h: f32 = bt_chrome_bar_height(m)
     let status_h: f32 = bt_status_bar_height(m)

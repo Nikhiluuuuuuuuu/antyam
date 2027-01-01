@@ -1,0 +1,165 @@
+/// Tests for pure launch profiles, SSH config discovery, connections, snippets, accent colors and
+/// the capability catalog (library.blood). No I/O or host services are required.
+namespace antyam
+
+test "bt_parse_hex_color accepts #RRGGBB and RRGGBB and rejects malformed input" {
+    let a = bt_parse_hex_color("#FF6B5E")
+    assert a is .Some(vt.Rgb { r: 255u8, g: 107u8, b: 94u8 })
+    let b = bt_parse_hex_color("22d3ee")
+    assert b is .Some(vt.Rgb { r: 34u8, g: 211u8, b: 238u8 })
+    assert bt_parse_hex_color("") is .None
+    assert bt_parse_hex_color("#FFF") is .None
+    assert bt_parse_hex_color("#GGGGGG") is .None
+    assert bt_parse_hex_color("  #10b981 ") is .Some(vt.Rgb { r: 16u8, g: 185u8, b: 129u8 })
+}
+
+test "bt_profile_list exposes the default shell, platform shells and unique custom profiles" {
+    let cfg: BtConfig = cfg_default()
+    let unix = bt_profile_list(cfg, .Other)
+    assert unix.len() >= 6u64
+    assert unix[0u64].name == "Default shell"
+    assert unix[0u64].kind == BtProfileKind.DefaultShell
+    let mut_has_zsh: bool = false
+    let mut_has_fish: bool = false
+    let mut_has_tmux: bool = false
+    for p in unix {
+        if p.name == "Zsh" { mut_has_zsh = true }
+        if p.name == "Fish" { mut_has_fish = true }
+        if p.name == "tmux" { mut_has_tmux = true }
+    }
+    assert mut_has_zsh && mut_has_fish && mut_has_tmux
+
+    let win = bt_profile_list_os(cfg, true)
+    let mut_has_ps7: bool = false
+    let mut_has_cmd: bool = false
+    let mut_has_wsl: bool = false
+    for p in win {
+        if p.name == "PowerShell 7" { mut_has_ps7 = true }
+        if p.name == "Command Prompt" { mut_has_cmd = true }
+        if p.name == "WSL" { mut_has_wsl = true }
+    }
+    assert mut_has_ps7 && mut_has_cmd && mut_has_wsl
+
+    cfg.profiles.push(BtNamedCmd { name: "My Shell".clone(), value: "exec my-shell".clone() })
+    cfg.profiles.push(BtNamedCmd { name: "zsh".clone(), value: "should not duplicate".clone() })
+    let custom = bt_profile_list(cfg, .Other)
+    assert custom.len() == unix.len() + 1u64
+    assert custom[unix.len()].name == "My Shell"
+    assert custom[unix.len()].command == "exec my-shell"
+    assert custom[unix.len()].kind == BtProfileKind.Custom
+    assert bt_default_profile_index(custom, "My Shell") == unix.len()
+    assert bt_default_profile_index(custom, "zsh") == 2u64
+    assert bt_default_profile_index(custom, "") == 0u64
+    assert bt_default_profile_index(custom, "missing") == 0u64
+    assert bt_profile_command(custom, 0u64) == ""
+    assert bt_profile_command(custom, unix.len()) == "exec my-shell"
+    assert bt_profile_command(custom, 999u64) == ""
+}
+
+test "bt_parse_ssh_config finds concrete Host aliases and skips wildcards and duplicates" {
+    let text = "# global\nServerAliveInterval 30\nHost prod web\n  HostName 10.0.0.1\n  User deploy\nHost *.internal ?single !bad\nHost WEB\nHost \"quoted-host\"\nHost dev\n"
+    let hosts = bt_parse_ssh_config(text)
+    assert hosts.len() == 4u64
+    assert hosts[0u64] == "prod"
+    assert hosts[1u64] == "web"
+    assert hosts[2u64] == "quoted-host"
+    assert hosts[3u64] == "dev"
+    assert bt_parse_ssh_config("").len() == 0u64
+    assert bt_parse_ssh_config("Host *\nHost a?\nHost !no\n").len() == 0u64
+}
+
+test "bt_connection_list merges SSH config hosts with custom connections" {
+    let cfg: BtConfig = cfg_default()
+    cfg.connections.push(BtNamedCmd { name: "prod".clone(), value: "ops@prod.example".clone() })
+    cfg.connections.push(BtNamedCmd { name: "jump".clone(), value: "ssh -J bastion db.internal".clone() })
+    let items = bt_connection_list(cfg, ["prod".clone(), "dev".clone()])
+    assert items.len() == 3u64
+    assert items[0u64].name == "prod"
+    assert items[0u64].command == "ssh prod"
+    assert items[0u64].source == "OpenSSH config"
+    assert items[1u64].name == "dev"
+    assert items[1u64].command == "ssh dev"
+    assert items[2u64].name == "jump"
+    assert items[2u64].command == "ssh -J bastion db.internal"
+    assert items[2u64].source.contains("connections")
+    assert bt_ssh_command("") == ""
+    assert bt_ssh_command(" user@host ") == "ssh user@host"
+    assert bt_ssh_command("mosh host") == "mosh host"
+}
+
+test "bt_snippet_list provides platform starters plus custom snippets without duplicates" {
+    let cfg: BtConfig = cfg_default()
+    let unix = bt_snippet_list(cfg, .Other)
+    assert unix.len() >= 6u64
+    assert unix[0u64].name == "Git status"
+    assert unix[0u64].builtin
+    let win = bt_snippet_list_os(cfg, true)
+    let mut_has_ps: bool = false
+    for s in win {
+        if s.name == "Listening ports" && s.command.contains("Get-NetTCPConnection") {
+            mut_has_ps = true
+        }
+    }
+    assert mut_has_ps
+    cfg.snippets.push(BtNamedCmd { name: "Deploy".clone(), value: "./deploy.sh".clone() })
+    cfg.snippets.push(BtNamedCmd { name: "git status".clone(), value: "echo dup".clone() })
+    let custom = bt_snippet_list(cfg, .Other)
+    assert custom.len() == unix.len() + 1u64
+    assert custom[unix.len()].name == "Deploy"
+    assert custom[unix.len()].command == "./deploy.sh"
+    assert !custom[unix.len()].builtin
+}
+
+test "config TOML parses and renders accent_color, default_profile, profiles, connections, snippets" {
+    let src = "theme = \"Antyam Dark\"\naccent_color = \"#22D3EE\"\ndefault_profile = \"Zsh\"\n\n[profiles]\nwork = \"zsh -l\"\n\n[connections]\nprod = \"ops@prod.example\"\n\n[snippets]\ndeploy = \"./deploy.sh\"\n"
+    let loaded = match cfg_parse_toml(src) {
+        .Ok(l) => l,
+        .Err(m) => {
+            assert false
+            cfg_default()
+        },
+    }
+    let cfg: BtConfig = loaded.config
+    assert cfg.accent_color == "#22D3EE"
+    assert cfg.default_profile == "Zsh"
+    assert cfg.profiles.len() == 1u64 && cfg.profiles[0u64].name == "work" && cfg.profiles[0u64].value == "zsh -l"
+    assert cfg.connections.len() == 1u64 && cfg.connections[0u64].value == "ops@prod.example"
+    assert cfg.snippets.len() == 1u64 && cfg.snippets[0u64].value == "./deploy.sh"
+    let rendered = cfg_render_toml_filtered(cfg, true, cfg_default())
+    assert rendered.contains("accent_color = \"#22D3EE\"\n")
+    assert rendered.contains("default_profile = \"Zsh\"\n")
+    assert rendered.contains("[profiles]\nwork = \"zsh -l\"\n")
+    assert rendered.contains("[connections]\nprod = \"ops@prod.example\"\n")
+    assert rendered.contains("[snippets]\ndeploy = \"./deploy.sh\"\n")
+    let round = match cfg_parse_toml(rendered) {
+        .Ok(l) => l,
+        .Err(_) => {
+            assert false
+            cfg_default()
+        },
+    }
+    assert round.config == cfg
+}
+
+test "bt_feature_catalog lists the new workflow features and all three states" {
+    let rows = bt_feature_catalog()
+    assert rows.len() >= 60u64
+    let mut_new_features: u64 = 0u64
+    let mut_groups: Vec<str> = Vec.new<str>()
+    let mut_has_roadmap = false
+    let mut_has_partial = false
+    for r in rows {
+        if !bt_str_in_list_ci(mut_groups.view_of(), r.group) {
+            mut_groups.push(r.group.clone())
+        }
+        if r.name == "Launch profiles" || r.name == "SSH host discovery" || r.name == "Snippets / workflows" || r.name == "Read-only mode" || r.name == "Focus mode" || r.name == "Accent color presets" {
+            mut_new_features += 1u64
+        }
+        if r.state is .Roadmap { mut_has_roadmap = true }
+        if r.state is .Partial { mut_has_partial = true }
+    }
+    assert mut_new_features == 6u64
+    assert mut_groups.len() >= 8u64
+    assert mut_has_roadmap && mut_has_partial
+    assert BT_ACCENT_PRESETS.len() == 9u64
+}

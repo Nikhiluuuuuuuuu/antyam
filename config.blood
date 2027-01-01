@@ -61,6 +61,13 @@ priv struct BtKeybind {
     priv action: str,
 }
 
+/// Named string entry used by `[profiles]`, `[connections]` and `[snippets]` tables.
+@derive(Eq, Show)
+priv struct BtNamedCmd {
+    priv name: str,
+    priv value: str,
+}
+
 @derive(Eq, Show)
 priv struct BtConfig {
     priv theme: str = "Antyam Dark",
@@ -88,6 +95,16 @@ priv struct BtConfig {
     priv quick_terminal_size: f32 = 0.5,
     priv auto_update: bool = true,
     priv keys: Vec<BtKeybind> = [],
+    /// UI accent color as `#RRGGBB`; empty selects the signature Ember accent.
+    priv accent_color: str = "",
+    /// Name from the profile list opened by default for new tabs/windows; empty = default shell.
+    priv default_profile: str = "",
+    /// Custom launch profiles (`[profiles] name = "command"`).
+    priv profiles: Vec<BtNamedCmd> = [],
+    /// Custom SSH/command connections (`[connections] name = "user@host"`).
+    priv connections: Vec<BtNamedCmd> = [],
+    /// Custom snippets/workflows (`[snippets] name = "command"`).
+    priv snippets: Vec<BtNamedCmd> = [],
 }
 
 priv struct BtConfigLoad {
@@ -100,6 +117,9 @@ priv fn cfg_default() -> BtConfig {
     BtConfig {
         font_features: Vec.new<str>(),
         keys: Vec.new<BtKeybind>(),
+        profiles: Vec.new<BtNamedCmd>(),
+        connections: Vec.new<BtNamedCmd>(),
+        snippets: Vec.new<BtNamedCmd>(),
     }
 }
 
@@ -197,6 +217,28 @@ priv fn cfg_parse_ghostty_f32(raw: str, key: str, lo: f64, hi: f64, mut warnings
             .None
         },
     }
+}
+
+/// Parses a table of `name = "value"` strings (`[profiles]`, `[connections]`, `[snippets]`).
+priv fn cfg_parse_named_table(val: toml.Value, label: str, mut warnings: Vec<str>) -> Vec<BtNamedCmd> {
+    let out: Vec<BtNamedCmd> = Vec.new<BtNamedCmd>()
+    match val {
+        .Table(entries) => {
+            let i: u64 = 0u64
+            while i < entries.len() {
+                match entries[i].value {
+                    .Str(v) => out.push(BtNamedCmd {
+                        name: entries[i].key.clone(),
+                        value: v.clone(),
+                    }),
+                    _ => warnings.push("invalid value for ${label}.${entries[i].key}: expected string"),
+                }
+                i += 1u64
+            }
+        },
+        _ => warnings.push("invalid value for ${label}: expected table"),
+    }
+    out
 }
 
 priv fn cfg_apply_toml_entry(mut cfg: BtConfig, mut warnings: Vec<str>, key: str, val: toml.Value) {
@@ -321,6 +363,17 @@ priv fn cfg_apply_toml_entry(mut cfg: BtConfig, mut warnings: Vec<str>, key: str
         "auto_update" => if cfg_parse_toml_bool(val, key, mut warnings) is .Some(v) {
             cfg.auto_update = v
         },
+        "accent_color" => match val {
+            .Str(v) => cfg.accent_color = v.clone(),
+            _ => warnings.push("invalid value for accent_color: expected string"),
+        },
+        "default_profile" => match val {
+            .Str(v) => cfg.default_profile = v.clone(),
+            _ => warnings.push("invalid value for default_profile: expected string"),
+        },
+        "profiles" => cfg.profiles = cfg_parse_named_table(val, "profiles", mut warnings),
+        "connections" => cfg.connections = cfg_parse_named_table(val, "connections", mut warnings),
+        "snippets" => cfg.snippets = cfg_parse_named_table(val, "snippets", mut warnings),
         "keys" => match val {
             .Table(key_entries) => {
                 let i: u64 = 0u64
@@ -885,6 +938,36 @@ priv fn cfg_push_font_features(mut out: std.bytes.Bytes, features: [str]) {
     out.push_str("]\n")
 }
 
+/// Appends a `[name]` table of string entries, last-wins for duplicate keys.
+priv fn cfg_push_named_table(mut out: std.bytes.Bytes, table: str, items: [BtNamedCmd]) {
+    if out.len() > 0u64 {
+        out.push_byte('\n')
+    }
+    out.push_byte('[')
+    out.push_str(table)
+    out.push_str("]\n")
+    let n: u64 = items.len()
+    let i: u64 = 0u64
+    while i < n {
+        let shadowed: bool = false
+        let j: u64 = i + 1u64
+        while j < n {
+            if items[j].name == items[i].name {
+                shadowed = true
+                break
+            }
+            j += 1u64
+        }
+        if !shadowed {
+            toml.write_toml_key_seg(mut out, items[i].name)
+            out.push_str(" = ")
+            out.push_str(toml.format_toml_string(items[i].value))
+            out.push_byte('\n')
+        }
+        i += 1u64
+    }
+}
+
 priv fn cfg_push_keys_table(mut out: std.bytes.Bytes, keys: [BtKeybind]) {
     if out.len() > 0u64 {
         out.push_byte('\n')
@@ -946,6 +1029,11 @@ priv fn cfg_render_toml_filtered(cfg: BtConfig, include_defaults: bool, defaults
         quick_terminal_size,
         auto_update,
         keys,
+        accent_color,
+        default_profile,
+        profiles,
+        connections,
+        snippets,
     } = cfg
     let BtConfig {
         theme: d_theme,
@@ -973,6 +1061,11 @@ priv fn cfg_render_toml_filtered(cfg: BtConfig, include_defaults: bool, defaults
         quick_terminal_size: d_quick_terminal_size,
         auto_update: d_auto_update,
         keys: d_keys,
+        accent_color: d_accent_color,
+        default_profile: d_default_profile,
+        profiles: d_profiles,
+        connections: d_connections,
+        snippets: d_snippets,
     } = defaults
     let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(if include_defaults { 512u64 } else { 128u64 })
     if include_defaults || theme != d_theme {
@@ -1051,6 +1144,33 @@ priv fn cfg_render_toml_filtered(cfg: BtConfig, include_defaults: bool, defaults
     }
     if include_defaults || auto_update != d_auto_update {
         cfg_push_kv_bool(mut out, "auto_update", auto_update)
+    }
+    if include_defaults || accent_color != d_accent_color {
+        cfg_push_kv_str(mut out, "accent_color", accent_color)
+    }
+    if include_defaults || default_profile != d_default_profile {
+        cfg_push_kv_str(mut out, "default_profile", default_profile)
+    }
+    if include_defaults || profiles != d_profiles {
+        if profiles.len() == 0u64 && !include_defaults {
+            out.push_str("profiles = {}\n")
+        } else if profiles.len() > 0u64 {
+            cfg_push_named_table(mut out, "profiles", profiles)
+        }
+    }
+    if include_defaults || connections != d_connections {
+        if connections.len() == 0u64 && !include_defaults {
+            out.push_str("connections = {}\n")
+        } else if connections.len() > 0u64 {
+            cfg_push_named_table(mut out, "connections", connections)
+        }
+    }
+    if include_defaults || snippets != d_snippets {
+        if snippets.len() == 0u64 && !include_defaults {
+            out.push_str("snippets = {}\n")
+        } else if snippets.len() > 0u64 {
+            cfg_push_named_table(mut out, "snippets", snippets)
+        }
     }
     if include_defaults {
         if keys.len() > 0u64 {

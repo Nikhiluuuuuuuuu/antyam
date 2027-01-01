@@ -2076,6 +2076,23 @@ priv struct BtWin {
     priv last_tb_rects: Vec<f32> = [],
 }
 
+/// Reads `~/.ssh/config` (bounded) and returns concrete Host aliases. Never fails; a missing or
+/// unreadable file yields an empty list.
+priv fn bt_discover_ssh_hosts() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+    let home: Option<str> = if std.os.target() is .Windows {
+        std.sys.Env.var_non_empty("USERPROFILE")
+    } else {
+        std.sys.Env.var_non_empty("HOME")
+    }
+    let .Some(h) = home else { return Vec.new<str>() }
+    let path: str = std.path.join(std.path.join(h, ".ssh"), "config")
+    let text: str = try { std.sys.Fs.read_text(path)? } catch { _ => return Vec.new<str>() }
+    if text.len() == 0u64 || text.len() > 262_144u64 {
+        return Vec.new<str>()
+    }
+    bt_parse_ssh_config(text)
+}
+
 priv struct BtApp {
     is_demo: bool,
     is_headless: bool,
@@ -2108,6 +2125,7 @@ priv struct BtApp {
     quit_prompted_this_tick: bool = false,
     quitting: bool = false,
     inline_locals: Vec<BtInlineLocal>,
+    ssh_hosts: Vec<str>,
     ev_buf: buf<ui.engine.HostEvent>,
     rx_buf: std.bytes.Bytes,
 }
@@ -2841,12 +2859,98 @@ priv fn bt_pane_in_active_tab(ws: LyWorkspace, pane_id: PaneId) -> bool {
     ly_find_pane_in_tab(ws.tabs[ws.active], pane_id) is .Some(_)
 }
 
+priv fn bt_palette_copy_push(mut out: Vec<BtPaletteEntry>, e: BtPaletteEntry) {
+    out.push(BtPaletteEntry {
+        title: e.title.clone(),
+        category: e.category.clone(),
+        shortcut: e.shortcut.clone(),
+        action: e.action,
+        theme_idx: e.theme_idx,
+    })
+}
+
+/// Builds the full palette list: built-in commands, then dynamic Tabs/Profiles/Connections/
+/// Snippets entries, then the 1,340 themes.
+priv fn bt_palette_entries_with_dynamic(
+    m: BtWinModel,
+    platform: ui.terminal.HostPlatform,
+    km: BtKeymap,
+) -> Vec<BtPaletteEntry> {
+    let base: Vec<BtPaletteEntry> = km_palette_entries_for(platform, km)
+    let profiles: Vec<BtProfile> = bt_profile_list(m.cfg, platform)
+    let conns: Vec<BtConnectionItem> = bt_connection_list(m.cfg, m.ssh_hosts.view_of())
+    let snippets: Vec<BtSnippetItem> = bt_snippet_list(m.cfg, platform)
+    let extra: u64 = m.ws.tabs.len() + profiles.len() + conns.len() + snippets.len()
+    let out: Vec<BtPaletteEntry> = Vec.with_capacity<BtPaletteEntry>(base.len() + extra)
+    let i: u64 = 0u64
+    while i < base.len() {
+        if base[i].theme_idx is .None {
+            bt_palette_copy_push(mut out, base[i])
+        }
+        i += 1u64
+    }
+    let t: u64 = 0u64
+    while t < m.ws.tabs.len() {
+        let lbl: str = bt_tab_label(m, m.ws.tabs[t], t)
+        out.push(BtPaletteEntry {
+            title: "Tab ${t + 1u64}: ${lbl}",
+            category: "Open Tabs".clone(),
+            shortcut: "".clone(),
+            action: .SelectTab(t),
+            theme_idx: .None,
+        })
+        t += 1u64
+    }
+    let pi: u64 = 0u64
+    while pi < profiles.len() {
+        out.push(BtPaletteEntry {
+            title: std.text.concat("New Tab: ", profiles[pi].name.clone()),
+            category: "Profiles".clone(),
+            shortcut: "".clone(),
+            action: .NewProfile(pi),
+            theme_idx: .None,
+        })
+        pi += 1u64
+    }
+    let ci: u64 = 0u64
+    while ci < conns.len() {
+        out.push(BtPaletteEntry {
+            title: std.text.concat("Connect: ", conns[ci].name.clone()),
+            category: "Connections".clone(),
+            shortcut: "".clone(),
+            action: .ConnectHost(ci),
+            theme_idx: .None,
+        })
+        ci += 1u64
+    }
+    let si: u64 = 0u64
+    while si < snippets.len() {
+        out.push(BtPaletteEntry {
+            title: std.text.concat("Snippet: ", snippets[si].name.clone()),
+            category: "Snippets".clone(),
+            shortcut: "".clone(),
+            action: .RunSnippet(si),
+            theme_idx: .None,
+        })
+        si += 1u64
+    }
+    let j: u64 = 0u64
+    while j < base.len() {
+        if base[j].theme_idx is .Some(_) {
+            bt_palette_copy_push(mut out, base[j])
+        }
+        j += 1u64
+    }
+    out
+}
+
 priv fn bt_refresh_palette_entries_win(
     mut win: BtWin,
     platform: ui.terminal.HostPlatform,
     km: BtKeymap,
 ) {
-    win.model.palette_entries = km_palette_entries_for(platform, km)
+    let entries: Vec<BtPaletteEntry> = bt_palette_entries_with_dynamic(win.model, platform, km)
+    win.model.palette_entries = move entries
     let query: str = match win.model.overlay {
         .Palette { query: q, .. } => q.clone(),
         _ => "",
@@ -3429,6 +3533,7 @@ priv fn bt_spawn_pane(
         notif_buf: Vec.new<DmNotifPending>(),
         a11y_tracker: DmA11yTracker {},
         shell: dm_resolve_local_shell(std.os.target() is .Windows),
+        cmd: cmd.clone(),
     })
     if actions.len() > 0u64 {
         bt_dispatch_pane_actions(mut app, win_id, pane_id, mut actions, mux, now_ns, false, false)
@@ -3478,10 +3583,8 @@ priv fn bt_open_window_result(
         0.0
     } else if caption_right_inset > 0.0 {
         BT_WIN_TABBAR_H_PT
-    } else if top_inset > 0.0 {
-        BT_TABBAR_H_PT
     } else {
-        0.0
+        BT_TABBAR_H_PT
     }
     let defaults: ui.terminal.CellMetrics = ui.terminal.CellMetrics.default_mono()
     let win_w: f32 = cols.to_f32() * defaults.cell_w + (defaults.pad_x + app.cfg.padding_x) * 2.0
@@ -3526,6 +3629,7 @@ priv fn bt_open_window_result(
         dirty: true,
         pending_msgs: Vec.new<BtMsg>(),
         caption_right_inset,
+        ssh_hosts: app.ssh_hosts.clone(),
     }
     let win: BtWin = BtWin {
         sh: move sh,
@@ -3664,6 +3768,24 @@ priv fn bt_close_tab_force(
 ) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.Log } {
     let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     bt_clear_win_pointer_state(mut app.wins[wi])
+    if tab_idx < app.wins[wi].model.ws.tabs.len() {
+        let pids: Vec<PaneId> = ly_tab_panes(app.wins[wi].model.ws.tabs[tab_idx])
+        let closed_cwd: str = ""
+        let closed_cmd: str = ""
+        for cpid in pids {
+            if bt_find_pane_idx(app.wins[wi].model.panes.view_of(), cpid) is .Some(cpi) {
+                closed_cwd = app.wins[wi].model.panes[cpi].cwd.clone()
+                closed_cmd = app.wins[wi].model.panes[cpi].cmd.clone()
+                break
+            }
+        }
+        app.wins[wi].model.closed_cwds.push(closed_cwd)
+        app.wins[wi].model.closed_cmds.push(closed_cmd)
+        while app.wins[wi].model.closed_cwds.len() > 12u64 {
+            let _ = app.wins[wi].model.closed_cwds.try_remove(0u64)
+            let _ = app.wins[wi].model.closed_cmds.try_remove(0u64)
+        }
+    }
     let pane_ids: Vec<PaneId> = ly_close_tab(mut app.wins[wi].model.ws, tab_idx)
     let mux_ids: Vec<u64> = Vec.new<u64>()
     for pid in pane_ids {
@@ -4104,7 +4226,8 @@ priv fn bt_toggle_quick_terminal(
         bt_show_quick_terminal(mut app, qid, mux, now_ns)
         return
     }
-    if bt_open_window(mut app, mux, true, app.default_cols, 24u64, app.initial_cwd.clone(), "", true, now_ns) is .Some(qid) {
+    let quick_cmd: str = bt_default_profile_cmd(app)
+    if bt_open_window(mut app, mux, true, app.default_cols, 24u64, app.initial_cwd.clone(), quick_cmd.clone(), true, now_ns) is .Some(qid) {
         bt_show_quick_terminal(mut app, qid, mux, now_ns)
     }
 }
@@ -4185,7 +4308,8 @@ priv fn bt_sync_hotkey(
             return
         }
     } else {
-        target_id_opt = bt_open_window(mut app, mux, true, app.default_cols, 24u64, app.initial_cwd.clone(), "", true, now_ns)
+        let quick_cmd2: str = bt_default_profile_cmd(app)
+        target_id_opt = bt_open_window(mut app, mux, true, app.default_cols, 24u64, app.initial_cwd.clone(), quick_cmd2.clone(), true, now_ns)
         app.hotkey_needs_sync = false
         created_quick = target_id_opt is .Some(_)
     }
@@ -4420,7 +4544,9 @@ priv fn bt_open_palette(mut win: BtWin, km: BtKeymap) needs { ui.WindowHost } {
         win.model.overlay = BtOverlay.None
     } else {
         bt_clear_win_pointer_state(mut win)
-        win.model.palette_entries = km_palette_entries_for(win.model.platform, km)
+        let platform: ui.terminal.HostPlatform = win.model.platform
+        let entries: Vec<BtPaletteEntry> = bt_palette_entries_with_dynamic(win.model, platform, km)
+        win.model.palette_entries = move entries
         win.model.palette_filtered = km_filter_palette(win.model.palette_entries.view_of(), "")
         win.model.overlay = BtOverlay.Palette { query: "", selected: 0u64 }
     }
@@ -4524,19 +4650,38 @@ priv fn bt_palette_append(mut win: BtWin, extra: str) {
     }
 }
 
+/// Command string for the profile configured as `default_profile` (empty = system shell).
+priv fn bt_default_profile_cmd(app: BtApp) -> str {
+    let profiles: Vec<BtProfile> = bt_profile_list(app.cfg, app.platform)
+    let idx: u64 = bt_default_profile_index(profiles.view_of(), app.cfg.default_profile)
+    bt_profile_command(profiles.view_of(), idx)
+}
+
 priv fn bt_exec_new_tab(
     mut app: BtApp,
     win_id: u64,
     mux: view BtMux,
     now_ns: u64,
 ) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
-    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let cwd: str = bt_focused_cwd(app, win_id)
+    let cmd: str = bt_default_profile_cmd(app)
+    bt_exec_new_tab_with(mut app, win_id, cwd, cmd, mux, now_ns)
+}
+
+priv fn bt_exec_new_tab_with(
+    mut app: BtApp,
+    win_id: u64,
+    cwd: str,
+    cmd: str,
+    mux: view BtMux,
+    now_ns: u64,
+) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
     let .Some(new_pane) = ly_new_tab(mut app.wins[wi].model.ws) else { return }
     let bounds: ui.Rect = bt_ws_bounds(app.wins[wi].model)
     let metrics: ui.terminal.CellMetrics = bt_measure_metrics(app.wins[wi].sh, app.cfg, app.wins[wi].reg_face, app.is_headless)
     let size: vt.GridSize = metrics.grid_for(bounds.w, bounds.h)
-    if bt_spawn_pane(mut app, win_id, new_pane, size, cwd, "", true, mux, now_ns) is .Err(msg) {
+    if bt_spawn_pane(mut app, win_id, new_pane, size, cwd.clone(), cmd.clone(), true, mux, now_ns) is .Err(msg) {
         std.Log.log(.Warn, "antyam", msg, [])
         if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi2) {
             let _ = ly_close_pane(mut app.wins[wi2].model.ws, new_pane)
@@ -4560,7 +4705,8 @@ priv fn bt_exec_split(
     let rect: ui.Rect = bt_pane_rect_for(app.wins[wi].model, new_pane)
     let metrics: ui.terminal.CellMetrics = bt_measure_metrics(app.wins[wi].sh, app.cfg, app.wins[wi].reg_face, app.is_headless)
     let size: vt.GridSize = metrics.grid_for(rect.w, rect.h)
-    if bt_spawn_pane(mut app, win_id, new_pane, size, cwd, "", true, mux, now_ns) is .Err(msg) {
+    let split_cmd: str = bt_default_profile_cmd(app)
+    if bt_spawn_pane(mut app, win_id, new_pane, size, cwd.clone(), split_cmd.clone(), true, mux, now_ns) is .Err(msg) {
         std.Log.log(.Warn, "antyam", msg, [])
         if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi2) {
             let _ = ly_close_pane(mut app.wins[wi2].model.ws, new_pane)
@@ -4686,6 +4832,22 @@ priv fn bt_copy_scrollback(
                 } else {
                     bt_set_toast(mut app, win_id, "Clipboard unavailable", now_ns)
                 }
+            }
+        }
+    }
+}
+
+/// Scrolls the focused pane's scrollback viewport. Works in read-only mode and does not disturb
+/// the shell; alternate-screen apps ignore it through the vt layer.
+priv fn bt_scroll_focused(mut app: BtApp, win_id: u64, target: vt.ScrollTarget) {
+    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+        if ly_active_pane(app.wins[wi].model.ws) is .Some(pid) {
+            if bt_find_pane_idx(app.wins[wi].model.panes.view_of(), pid) is .Some(pi) {
+                app.wins[wi].model.panes[pi].state.term.scroll(target)
+                app.wins[wi].model.panes[pi].state.snap_dirty = true
+                app.wins[wi].model.panes[pi].state.flush_snapshot()
+                app.wins[wi].model.panes[pi].state.dirty = true
+                app.wins[wi].model.dirty = true
             }
         }
     }
@@ -4839,7 +5001,8 @@ priv fn bt_exec_action(
         }
         .NewWindow => {
             let cwd: str = bt_focused_cwd(app, win_id)
-            if bt_open_window(mut app, mux, false, app.default_cols, app.default_rows, cwd, "", true, now_ns) is .Some(new_id) {
+            let new_cmd: str = bt_default_profile_cmd(app)
+            if bt_open_window(mut app, mux, false, app.default_cols, app.default_rows, cwd, new_cmd.clone(), true, now_ns) is .Some(new_id) {
                 if bt_find_win_idx(app.wins.view_of(), new_id) is .Some(nwi) {
                     bt_step_present_window(mut app.wins[nwi], now_ns, false, true)
                 }
@@ -4872,6 +5035,10 @@ priv fn bt_exec_action(
         .Copy => bt_send_focused_input(mut app, win_id, ui.terminal.PaneInput.Copy, mux, now_ns),
         .Paste => {
             if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                if app.wins[wi].model.read_only {
+                    bt_set_toast(mut app, win_id, "Read-only mode is on", now_ns)
+                    return
+                }
                 if app.wins[wi].sh.clipboard_read() is .Some(clip) && clip.len() > 0u64 {
                     if app.wins[wi].model.overlay is BtOverlay.Palette { .. } {
                         bt_palette_append(mut app.wins[wi], clip)
@@ -4924,7 +5091,122 @@ priv fn bt_exec_action(
             }
         }
         .CheckForUpdates => bt_request_update_check(mut app, win_id, now_ns),
+        .NewProfile(idx) => {
+            let profiles: Vec<BtProfile> = bt_profile_list(app.cfg, app.platform)
+            if idx < profiles.len() {
+                let cmd: str = bt_profile_command(profiles.view_of(), idx)
+                let cwd: str = bt_focused_cwd(app, win_id)
+                bt_exec_new_tab_with(mut app, win_id, cwd, cmd, mux, now_ns)
+            }
+        }
+        .ConnectHost(idx) => {
+            let conns: Vec<BtConnectionItem> = bt_connection_list(app.cfg, app.ssh_hosts.view_of())
+            if idx < conns.len() {
+                let cmd: str = conns[idx].command.clone()
+                let name: str = conns[idx].name.clone()
+                let cwd: str = bt_focused_cwd(app, win_id)
+                bt_exec_new_tab_with(mut app, win_id, cwd, cmd, mux, now_ns)
+                bt_set_toast(mut app, win_id, "Connecting to ${name}", now_ns)
+            }
+        }
+        .RunSnippet(idx) => {
+            let items: Vec<BtSnippetItem> = bt_snippet_list(app.cfg, app.platform)
+            if idx < items.len() {
+                let cmd: str = items[idx].command.clone()
+                let name: str = items[idx].name.clone()
+                let cwd: str = bt_focused_cwd(app, win_id)
+                bt_exec_new_tab_with(mut app, win_id, cwd, cmd, mux, now_ns)
+                bt_set_toast(mut app, win_id, "Running ${name}", now_ns)
+            }
+        }
+        .DuplicateTab => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                if ly_active_pane(app.wins[wi].model.ws) is .Some(pid) {
+                    if bt_find_pane_idx(app.wins[wi].model.panes.view_of(), pid) is .Some(pi) {
+                        let cwd: str = app.wins[wi].model.panes[pi].cwd.clone()
+                        let cmd: str = app.wins[wi].model.panes[pi].cmd.clone()
+                        bt_exec_new_tab_with(mut app, win_id, cwd, cmd, mux, now_ns)
+                    }
+                }
+            }
+        }
+        .ReopenClosedTab => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                let cwd_opt: Option<str> = app.wins[wi].model.closed_cwds.try_pop()
+                let cmd_opt: Option<str> = app.wins[wi].model.closed_cmds.try_pop()
+                if cwd_opt is .Some(cwd) && cmd_opt is .Some(cmd) {
+                    bt_exec_new_tab_with(mut app, win_id, cwd, cmd, mux, now_ns)
+                }
+            }
+        }
+        .CloseOtherTabs => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                let active_pane: Option<PaneId> = ly_active_pane(app.wins[wi].model.ws)
+                let idle_closed: u64 = 0u64
+                let running_kept: u64 = 0u64
+                let idx: u64 = app.wins[wi].model.ws.tabs.len()
+                while idx > 0u64 {
+                    idx -= 1u64
+                    let is_active_tab: bool = false
+                    if active_pane is .Some(apid) {
+                        let pids: Vec<PaneId> = ly_tab_panes(app.wins[wi].model.ws.tabs[idx])
+                        for p in pids {
+                            if p == apid { is_active_tab = true }
+                        }
+                    }
+                    if is_active_tab { continue }
+                    if bt_count_running_in_tab(app.wins[wi].model, idx) > 0u64 {
+                        running_kept += 1u64
+                    } else {
+                        bt_close_tab_force(mut app, win_id, idx, mux, now_ns)
+                        idle_closed += 1u64
+                    }
+                }
+                if running_kept > 0u64 {
+                    bt_set_toast(mut app, win_id, "Closed ${idle_closed} idle tab(s); ${running_kept} running tab(s) kept", now_ns)
+                } else if idle_closed > 0u64 {
+                    bt_set_toast(mut app, win_id, "Closed ${idle_closed} other tab(s)", now_ns)
+                }
+            }
+        }
+        .ScrollLineUp => bt_scroll_focused(mut app, win_id, vt.ScrollTarget.Delta(1i64)),
+        .ScrollLineDown => bt_scroll_focused(mut app, win_id, vt.ScrollTarget.Delta(-1i64)),
+        .ScrollPageUp => bt_scroll_focused(mut app, win_id, vt.ScrollTarget.PageUp),
+        .ScrollPageDown => bt_scroll_focused(mut app, win_id, vt.ScrollTarget.PageDown),
+        .ScrollTop => bt_scroll_focused(mut app, win_id, vt.ScrollTarget.Top),
+        .ScrollBottom => bt_scroll_focused(mut app, win_id, vt.ScrollTarget.Bottom),
+        .ToggleReadOnly => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                app.wins[wi].model.read_only = !app.wins[wi].model.read_only
+                let ro: bool = app.wins[wi].model.read_only
+                app.wins[wi].model.dirty = true
+                if ro {
+                    bt_set_toast(mut app, win_id, "Read-only mode on — input is blocked", now_ns)
+                } else {
+                    bt_set_toast(mut app, win_id, "Read-only mode off", now_ns)
+                }
+            }
+        }
+        .ToggleFocusMode => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                app.wins[wi].model.focus_mode = !app.wins[wi].model.focus_mode
+                let fm: bool = app.wins[wi].model.focus_mode
+                app.wins[wi].model.dirty = true
+                if fm {
+                    bt_set_toast(mut app, win_id, "Focus mode on — toggle again to show chrome", now_ns)
+                } else {
+                    bt_set_toast(mut app, win_id, "Focus mode off", now_ns)
+                }
+                bt_sync_window_layout(mut app, win_id, mux, now_ns, false)
+            }
+        }
         .SendText(idx) => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                if app.wins[wi].model.read_only {
+                    bt_set_toast(mut app, win_id, "Read-only mode is on", now_ns)
+                    return
+                }
+            }
             if idx < app.keymap.send_texts.len() {
                 if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
                     if ly_active_pane(app.wins[wi].model.ws) is .Some(pid) {
@@ -4992,6 +5274,31 @@ priv fn bt_handle_msg(
         }
         .ShuffleTheme => bt_exec_action(mut app, win_id, BtAction.RandomTheme, mux, now_ns),
         .ToggleBroadcast => bt_exec_action(mut app, win_id, BtAction.ToggleBroadcastInput, mux, now_ns),
+        .ToggleReadOnly => bt_exec_action(mut app, win_id, BtAction.ToggleReadOnly, mux, now_ns),
+        .ToggleFocusMode => bt_exec_action(mut app, win_id, BtAction.ToggleFocusMode, mux, now_ns),
+        .OpenProfile(idx) => bt_exec_action(mut app, win_id, BtAction.NewProfile(idx), mux, now_ns),
+        .ConnectHost(idx) => bt_exec_action(mut app, win_id, BtAction.ConnectHost(idx), mux, now_ns),
+        .RunSnippet(idx) => bt_exec_action(mut app, win_id, BtAction.RunSnippet(idx), mux, now_ns),
+        .SetDefaultProfile(idx) => {
+            let profiles: Vec<BtProfile> = bt_profile_list(app.cfg, app.platform)
+            if idx < profiles.len() {
+                let name: str = profiles[idx].name.clone()
+                app.cfg.default_profile = name.clone()
+                bt_persist_field(mut app, win_id, "default_profile", name.clone(), true, now_ns)
+                bt_apply_config_all(mut app, mux, now_ns, false)
+                bt_set_toast(mut app, win_id, "Default profile: ${name}", now_ns)
+            }
+        }
+        .SetAccent(idx) => {
+            if idx < BT_ACCENT_PRESETS.len() {
+                let hex: str = BT_ACCENT_PRESETS[idx].1.clone()
+                let nm: str = BT_ACCENT_PRESETS[idx].0.clone()
+                app.cfg.accent_color = hex.clone()
+                bt_persist_field(mut app, win_id, "accent_color", hex.clone(), true, now_ns)
+                bt_apply_config_all(mut app, mux, now_ns, false)
+                bt_set_toast(mut app, win_id, "Accent: ${nm}", now_ns)
+            }
+        }
         .CheckForUpdates => bt_request_update_check(mut app, win_id, now_ns),
         .InstallUpdate => bt_install_update_now(mut app, win_id, now_ns),
         .ToggleAutoUpdate => {
@@ -5497,6 +5804,12 @@ priv fn bt_forward_ev_to_pane(
         ime_text,
     )
     if inp_opt is .Some(inp) {
+        if app.wins[wi].model.read_only
+            && (inp is .Key(_) || inp is .Commit { .. } || inp is .Paste(_)
+                || inp is .PointerDown { .. } || inp is .PointerUp { .. } || inp is .Mouse(_))
+        {
+            return
+        }
         let mirror: Option<ui.terminal.PaneInput> = if app.wins[wi].model.broadcast_input {
             bt_broadcast_mirror(inp)
         } else {
@@ -5730,7 +6043,8 @@ priv fn bt_handle_host_event(
     }
     if ev.kind == bt_UI_EV_REOPEN {
         if !bt_has_standard_win(app.wins.view_of()) {
-            if bt_open_window(mut app, mux, false, app.default_cols, app.default_rows, app.initial_cwd.clone(), "", true, now_ns) is .Some(new_id) {
+            let new_cmd: str = bt_default_profile_cmd(app)
+            if bt_open_window(mut app, mux, false, app.default_cols, app.default_rows, app.initial_cwd.clone(), new_cmd.clone(), true, now_ns) is .Some(new_id) {
                 if bt_find_win_idx(app.wins.view_of(), new_id) is .Some(nwi) {
                     bt_step_present_window(mut app.wins[nwi], now_ns, false, true)
                 }
@@ -6827,6 +7141,19 @@ priv fn bt_run_headless_demo(
                 app.wins[wi].model.dirty = true
             }
         }
+        .Profiles | .Connections | .Snippets | .Features => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                let tab: BtSettingsTab = match parsed.headless_mode {
+                    .Profiles => BtSettingsTab.Profiles,
+                    .Connections => BtSettingsTab.Connections,
+                    .Snippets => BtSettingsTab.Snippets,
+                    .Features => BtSettingsTab.Features,
+                    _ => BtSettingsTab.Appearance,
+                }
+                app.wins[wi].model.overlay = BtOverlay.Settings { tab }
+                app.wins[wi].model.dirty = true
+            }
+        }
     }
     bt_sync_window_layout(mut app, win_id, mux, now0, true)
     let ok: bool = false
@@ -7051,6 +7378,7 @@ priv fn bt_run_app(parsed: DmArgs) -> u8
         wins: Vec.new<BtWin>(),
         hotkey_raw: "",
         inline_locals: Vec.new<BtInlineLocal>(),
+        ssh_hosts: bt_discover_ssh_hosts(),
         ev_buf: std.buf.filled<ui.engine.HostEvent>(
             dm_EVENT_BUF_CAP,
             ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 },

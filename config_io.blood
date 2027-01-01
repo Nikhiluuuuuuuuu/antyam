@@ -165,6 +165,9 @@ priv fn cfg_clone(cfg: BtConfig) -> BtConfig {
         })
         ki += 1u64
     }
+    let profiles: Vec<BtNamedCmd> = cio_clone_named(cfg.profiles.view_of())
+    let connections: Vec<BtNamedCmd> = cio_clone_named(cfg.connections.view_of())
+    let snippets: Vec<BtNamedCmd> = cio_clone_named(cfg.snippets.view_of())
     BtConfig {
         theme: cfg.theme.clone(),
         font_family: cfg.font_family.clone(),
@@ -190,7 +193,22 @@ priv fn cfg_clone(cfg: BtConfig) -> BtConfig {
         quick_terminal_position: cfg.quick_terminal_position,
         quick_terminal_size: cfg.quick_terminal_size,
         keys,
+        accent_color: cfg.accent_color.clone(),
+        default_profile: cfg.default_profile.clone(),
+        profiles,
+        connections,
+        snippets,
     }
+}
+
+priv fn cio_clone_named(items: [BtNamedCmd]) -> Vec<BtNamedCmd> {
+    let out: Vec<BtNamedCmd> = Vec.with_capacity<BtNamedCmd>(items.len())
+    let i: u64 = 0u64
+    while i < items.len() {
+        out.push(BtNamedCmd { name: items[i].name.clone(), value: items[i].value.clone() })
+        i += 1u64
+    }
+    out
 }
 
 /// Resolves the default `ghostty` config file path from `XDG_CONFIG_HOME`, then `APPDATA` (on
