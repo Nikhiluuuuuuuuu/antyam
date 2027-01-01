@@ -4,6 +4,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+if [ ! -f dist/antyam-windows-x64.exe ] && [ -f dist/Antyam-windows-update.exe ]; then
+  cp dist/Antyam-windows-update.exe dist/antyam-windows-x64.exe
+fi
 if [ ! -f dist/antyam-windows-x64.exe ]; then
   echo "error: dist/antyam-windows-x64.exe not found; run scripts/build-windows.sh first" >&2
   exit 1
