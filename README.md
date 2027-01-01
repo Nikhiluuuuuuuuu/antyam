@@ -16,10 +16,11 @@ Windows, POSIX PTY elsewhere), `pkg/ui.terminal` (terminal pane, graphics, links
 Ghostty project; see [What "Ghostty-compatible" means](#what-ghostty-compatible-means).
 
 > **State (v0.1.0):** `blood check`, the 173-test suite and headless rendering pass on Linux
-> (aarch64, headless wgpu/lavapipe). The Windows GUI executable cross-compiles to an x86-64 PE
-> (6.3 MiB) with its icon and VERSIONINFO embedded and was structurally verified (PE headers,
-> subsystem, imports) — it has not been launched on Windows hardware in this environment. macOS
-> build/bundle/install scripts and a CI job are included but were not run here.
+> (aarch64, headless wgpu/lavapipe). GitHub Actions builds and tests the project on
+> **Linux x86-64, macOS arm64 and Windows x64** — all three jobs are green and the release carries
+> artifacts for all four targets (Linux x86-64 + aarch64, macOS arm64 `.app`, Windows x64 zip). The
+> Windows PE and macOS app were built and test-checked in CI, not launched interactively in this
+> environment.
 
 ## Screenshots
 
@@ -97,9 +98,9 @@ packaging/macos/install.sh        # copies to /Applications or ~/Applications
 
 | Platform | Backend | Status |
 |---|---|---|
-| Windows 10/11 x64 | Win32 + DirectComposition + D3D12 + DirectWrite + IMM32 + UIA, ConPTY | PE verified, not launched on hardware here |
-| Linux x64/arm64 | Wayland/X11 + wgpu (Vulkan), POSIX PTY | Built + tested here |
-| macOS arm64 | AppKit + Metal, POSIX PTY | Scripts + CI job only, not built here |
+| Windows 10/11 x64 | Win32 + DirectComposition + D3D12 + DirectWrite + IMM32 + UIA, ConPTY | PE verified; native CI build + tests pass; not launched on hardware here |
+| Linux x64/arm64 | Wayland/X11 + wgpu (Vulkan), POSIX PTY | Built + tested here (aarch64) and in CI (x86-64) |
+| macOS arm64 | AppKit + Metal, POSIX PTY | Built, tested and bundled by CI on `macos-latest`; not launched here |
 
 - **Shells:** PowerShell, PowerShell 7, Command Prompt, Git Bash/MSYS2, WSL, Bash, Zsh, Fish, POSIX sh.
 - **Environment:** `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=GhosttyBlood`.
@@ -286,6 +287,8 @@ scripts/conformance.sh     # replay the VT conformance corpus (5 tests)
 - Windows artifact: `llvm-objdump -f` → `coff-x86-64`; `-p` → `Subsystem 00000002 (Windows GUI)`,
   D3D12/DXGI/DWrite/DComp/DWM/IMM32/GDI32/SHELL32/ole32/OLEAUT32/USER32/KERNEL32 imports; embedded
   `ICON`, `GROUP_ICON` and VERSIONINFO. Wine on this arm64 host cannot load x86-64 PE binaries.
+- GitHub Actions `Build` workflow (run 53150226444): **linux**, **macos** and **windows** jobs all
+  succeeded — `blood check`, `blood test`, release build and artifact packaging on each OS.
 
 ## Bot review
 
