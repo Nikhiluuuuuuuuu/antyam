@@ -25,7 +25,7 @@ jobs:
           mkdir -p "$HOME/.local/wgpu-native"
           curl -fsSL -o /tmp/wgpu.zip https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
           unzip -q /tmp/wgpu.zip -d /tmp/wgpu
-          SRC=$(dirname "$(find /tmp/wgpu -name wgpu.h | head -1)")/..
+          SRC=$(dirname "$(find /tmp/wgpu -name wgpu.h | head -1)")/../..
           cp -r "$SRC/include" "$SRC/lib" "$HOME/.local/wgpu-native/"
           mkdir -p "$HOME/.local/wgpu-native/bin"
           cat > "$HOME/.local/wgpu-native/bin/wgpu-clang" <<'EOF'
@@ -37,16 +37,16 @@ jobs:
       - name: Install Blood 0.0.30
         run: |
           curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh | sh -s -- --version 0.0.30
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Check and test
         run: |
-          export PATH="$HOME/.local/bin:$PATH"
+          export PATH="$HOME/.blood/bin:$PATH"
           export BLOOD_CC="$HOME/.local/wgpu-native/bin/wgpu-clang"
           blood check
           blood test
       - name: Build Linux release
         run: |
-          export PATH="$HOME/.local/bin:$PATH"
+          export PATH="$HOME/.blood/bin:$PATH"
           export BLOOD_CC="$HOME/.local/wgpu-native/bin/wgpu-clang"
           mkdir -p dist
           blood build --release ghostty.main -o dist/ghostty-linux
@@ -63,10 +63,10 @@ jobs:
       - name: Install Blood 0.0.30
         run: |
           curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh | sh -s -- --version 0.0.30
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - name: Build macOS app bundle
         run: |
-          export PATH="$HOME/.local/bin:$PATH"
+          export PATH="$HOME/.blood/bin:$PATH"
           blood check
           blood test
           scripts/build-macos.sh
