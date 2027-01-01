@@ -1,7 +1,7 @@
 /// Pure keymap parsing, default platform bindings, override resolution, `HostEvent` matching,
-/// macOS Carbon hotkey translation, and command-palette indexing for `ghostty` (`namespace ghostty`).
+/// macOS Carbon hotkey translation, and command-palette indexing for `ghostty` (`namespace antyam`).
 /// Kept free of I/O and `WindowHost` so `keymap_tests.blood` runs without host service layers.
-namespace ghostty
+namespace antyam
 
 /// Semantic action dispatched by a keybinding or command-palette item.
 @derive(Copy, Eq, Show)
@@ -49,6 +49,8 @@ priv enum BtAction {
     ToggleInspector,
     ToggleFullscreen,
     CopyScrollback,
+    ToggleBroadcastInput,
+    CheckForUpdates,
     SendText(u64),
 }
 
@@ -114,7 +116,7 @@ priv fn km_has_ascii_prefix_ci(s: str, prefix: str) -> bool {
 
 /// Single source of truth for canonical Ghostty-compatible action names, shared across
 /// `km_parse_action`, `bt_action_name`, and `bt_fmt_cli_actions`.
-priv const BT_CLI_ACTIONS: [(BtAction, str); 52] = [
+priv const BT_CLI_ACTIONS: [(BtAction, str); 54] = [
     (BtAction.Unbound, "unbind"),
     (BtAction.NewTab, "new_tab"),
     (BtAction.CloseTab, "close_tab"),
@@ -166,6 +168,8 @@ priv const BT_CLI_ACTIONS: [(BtAction, str); 52] = [
     (BtAction.ToggleInspector, "toggle_inspector"),
     (BtAction.ToggleFullscreen, "toggle_fullscreen"),
     (BtAction.CopyScrollback, "copy_scrollback"),
+    (BtAction.ToggleBroadcastInput, "toggle_broadcast_input"),
+    (BtAction.CheckForUpdates, "check_for_updates"),
     (BtAction.SendText(0u64), "text:..."),
 ]
 
@@ -638,6 +642,8 @@ priv fn km_action_allows_repeat(action: BtAction) -> bool {
         | .ToggleInspector
         | .ToggleFullscreen
         | .CopyScrollback
+        | .ToggleBroadcastInput
+        | .CheckForUpdates
         | .SendText(_) => false,
     }
 }
@@ -943,7 +949,7 @@ priv fn km_palette_entries_for(
     km: BtKeymap,
 ) -> Vec<BtPaletteEntry> {
     let bindings = km.bindings.view_of()
-    let out: Vec<BtPaletteEntry> = Vec.with_capacity(40 + BT_THEME_NAMES.len())
+    let out: Vec<BtPaletteEntry> = Vec.with_capacity(42 + BT_THEME_NAMES.len())
 
     km_push_palette_cmd(mut out, bindings, platform, "New Tab", "Tabs", .NewTab)
     km_push_palette_cmd(mut out, bindings, platform, "Close Tab", "Tabs", .CloseTab)
@@ -975,6 +981,8 @@ priv fn km_palette_entries_for(
     km_push_palette_cmd(mut out, bindings, platform, "Paste", "Edit", .Paste)
     km_push_palette_cmd(mut out, bindings, platform, "Find", "Edit", .OpenFind)
     km_push_palette_cmd(mut out, bindings, platform, "Copy Scrollback", "Edit", .CopyScrollback)
+    km_push_palette_cmd(mut out, bindings, platform, "Toggle Broadcast Input", "View", .ToggleBroadcastInput)
+    km_push_palette_cmd(mut out, bindings, platform, "Check for Updates…", "Updates", .CheckForUpdates)
     km_push_palette_cmd(mut out, bindings, platform, "Clear Scrollback", "Edit", .ClearScrollback)
     km_push_palette_cmd(mut out, bindings, platform, "Next Theme", "Themes", .NextTheme)
     km_push_palette_cmd(mut out, bindings, platform, "Previous Theme", "Themes", .PrevTheme)

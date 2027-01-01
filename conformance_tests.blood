@@ -1,10 +1,10 @@
-/// Conformance corpus for Ghostty Blood: replays Ghostty-relevant terminal sequences
+/// Conformance corpus for Antyam: replays Ghostty-relevant terminal sequences
 /// (SGR colors/attributes, OSC title/cwd/hyperlinks/prompts, alternate screen, DECSC/DECRC,
 /// DEC 2026 synchronized output, reflow on resize, wide/combining graphemes, search, and
 /// device/clipboard queries) through `pkg/vt` and asserts the resulting screen state.
 /// This is the local gate for VT fidelity; see README "Verification" for how to extend it
 /// with recorded Ghostty/ConPTY traces.
-namespace ghostty
+namespace antyam
 
 test "conformance: SGR truecolor, 256-color, attributes, and underline styles" {
     let t: vt.Terminal = vt.Terminal.new(4u64, 40u64)

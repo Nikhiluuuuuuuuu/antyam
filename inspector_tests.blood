@@ -1,5 +1,5 @@
-/// Unit and headless render tests for `inspector.blood` (`namespace ghostty`).
-namespace ghostty
+/// Unit and headless render tests for `inspector.blood` (`namespace antyam`).
+namespace antyam
 
 priv struct BtInspHarness {
     snap: BtInspSnapshot,

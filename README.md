@@ -1,185 +1,145 @@
-# Ghostty Blood
+# Antyam
 
-**A Ghostty-compatible terminal for Windows, Linux and macOS — written in Blood.**
+**A fast, premium terminal for Windows, Linux and macOS — written in Blood.**
 
-![Ghostty Blood](assets/social-preview.png)
+![Antyam](assets/social-preview.png)
 
-Tabs, split panes, a Quick Terminal drop-down, your existing Ghostty config, a Terminal Inspector
-and 1,340 themes (1,298 Ghostty themes + 42 curated) on native platform windows:
-Win32 / Direct3D 12 / DirectWrite over ConPTY, AppKit / Metal on macOS, and Wayland/X11 + wgpu on
-Linux.
+Antyam is a Ghostty-compatible terminal emulator: tabs, split panes, a Quick Terminal drop-down,
+a command palette, a live Terminal Inspector, 1,340 themes, Ghostty config import and automatic
+updates — rendered on native platform windows (Win32 / Direct3D 12 / DirectWrite over ConPTY,
+AppKit / Metal on macOS, Wayland/X11 + wgpu on Linux).
 
 Built on Blood's official terminal stack — `pkg/vt` (VT500/xterm emulator), `pkg/pty` (ConPTY on
 Windows, POSIX PTY elsewhere), `pkg/ui.terminal` (terminal pane, graphics, links, find) and
-`pkg/ui` (native GPU window). The application host is derived from Blood's MIT-licensed
-`apps/bterm` (see [NOTICE.md](NOTICE.md)). Ghostty Blood is not affiliated with or endorsed by the
-Ghostty project; see [What "Ghostty-compatible" means](#what-ghostty-compatible-means).
+`pkg/ui` (native GPU window). The host is derived from Blood's MIT-licensed `apps/bterm` (see
+[NOTICE.md](NOTICE.md)). Antyam is not affiliated with or endorsed by the Ghostty project; see
+[What "Ghostty-compatible" means](#what-ghostty-compatible-means).
 
-> **State (v0.1.0):** `blood check`, the 173-test suite and headless rendering pass on Linux
-> (aarch64, headless wgpu/lavapipe). GitHub Actions builds and tests the project on
-> **Linux x86-64, macOS arm64 and Windows x64** — all three jobs are green and the release carries
-> artifacts for all four targets (Linux x86-64 + aarch64, macOS arm64 `.app`, Windows x64 zip). The
-> Windows PE and macOS app were built and test-checked in CI, not launched interactively in this
-> environment.
+> **State (v0.1.0):** `blood check`, the **181-test suite** and headless rendering pass on Linux.
+> GitHub Actions builds, tests and packages Linux x86-64, macOS arm64 and Windows x64 (including
+> `.deb`, `.pkg`/`.dmg`, MSI and NSIS setup). Windows and macOS binaries are built and test-checked
+> in CI but were not launched interactively on those platforms while preparing this release.
 
 ## Screenshots
 
 | Terminal | Settings |
 |---|---|
-| ![Terminal demo](docs/screenshots/demo-terminal.png) | ![Settings](docs/screenshots/demo-settings.png) |
+| ![Terminal](docs/screenshots/demo-terminal.png) | ![Settings](docs/screenshots/demo-settings.png) |
 | **Command palette** | **Split panes** |
-| ![Command palette](docs/screenshots/demo-palette.png) | ![Split panes](docs/screenshots/demo-splits.png) |
-| **Terminal Inspector** | **Real PTY session** |
-| ![Inspector](docs/screenshots/demo-inspector.png) | ![PTY check](docs/screenshots/pty-check.png) |
+| ![Palette](docs/screenshots/demo-palette.png) | ![Splits](docs/screenshots/demo-splits.png) |
+| **Terminal Inspector** | **About & Updates** |
+| ![Inspector](docs/screenshots/demo-inspector.png) | ![About](docs/screenshots/demo-about.png) |
 
-## Highlights
+## What's new in 0.1.0
 
-- **Terminal Inspector** — right-docked live drawer (palette → *Toggle Terminal Inspector*,
-  `Ctrl+Shift+I` / `Cmd+Shift+I`) showing session title/cwd/shell/theme, viewport and scrollback
-  stats, cursor cell codepoint/attributes/colors, mouse + keyboard protocol flags, Kitty graphics
-  counts and the live 16-color palette.
-- **Theme studio** — Appearance has **All 1340** (opens the command palette pre-filtered to the
-  full catalog) and **Shuffle** (random theme). New actions `next_theme`, `previous_theme`,
-  `random_theme`, each with a toast naming the new theme.
-- **Fullscreen** (`toggle_fullscreen`, `F11` / `Cmd+Ctrl+F`), `inspector:toggle` alias and new
-  palette commands.
-- **Copy Scrollback** — `copy_scrollback` action / palette command copies the full buffer as text.
-- **New brand** — redesigned glossy blood-drop cursor icon (ICO + ICNS + 1024 px), refreshed window
-  chrome (accented active-tab underline, accent-ringed palette selection, branded Settings footer).
+- **Rebrand to Antyam** — new glass terminal-prompt icon (ICO/ICNS/1024px/social banner), new
+  signature **Antyam Dark / Antyam Light** themes (deep blue-graphite with ember accent), renamed
+  package, binaries, config directory (`~/.config/antyam/config.toml`) and installers.
+- **UI overhaul** — slim interactive **status bar** (brand, live cwd, broadcast indicator, update
+  chip, theme chip), a new **About & Updates** settings tab with hero card and build info,
+  accent-ringed active tab and palette selection, palette footer key hints, and refined Settings
+  chrome.
+- **Automatic updates** — background GitHub release check, silent download of the platform binary
+  and automatic install + relaunch (`auto_update = true` by default; disable per config or in
+  About). `antyam --check-update` reports status from the CLI.
+- **Broadcast input** — toggle with the palette (`toggle_broadcast_input`) or status bar to mirror
+  typed keys, pasted text and IME commits to every pane in the active tab.
+- **Installers & OS integration** — Windows NSIS `setup.exe` + MSI (Start Menu, PATH, Explorer
+  "Open Antyam here", Add/Remove Programs), Linux `.deb` + tarball with `.desktop`, icons,
+  `x-terminal-emulator` alternative and MIME handler, macOS `.app` / `.dmg` / `.pkg`.
+- **Lighter & faster** — release binaries built with `--opt s --lto thin` (Linux binary ~4.5 MiB,
+  down from 5.5 MiB); update checks run in a detached worker so startup never waits on the network.
 
 ## Install
 
-### Windows 10/11 (x64, no admin)
-
-Use the release zip (built by `scripts/build-windows.sh`) — it contains `ghostty.exe`, `install.ps1`,
-`uninstall.ps1` and the docs. If Windows reports a missing `VCRUNTIME140.dll`, install the x64
-**Microsoft Visual C++ Redistributable** first.
-
-```powershell
-Expand-Archive .\Ghostty-Blood-windows-x64.zip -DestinationPath .
-cd .\ghostty-blood
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-```
-
-That copies the app to `%LOCALAPPDATA%\Programs\GhosttyBlood`, adds a **Ghostty Blood** Start Menu
-shortcut and adds the folder to your user `PATH`. Add `-DesktopShortcut` for a desktop icon; run
-`uninstall.ps1` to remove it (config is kept). The exe is unsigned, so SmartScreen may warn —
-choose **More info → Run anyway**.
-
-### Linux (x64 / arm64)
-
-```sh
-# from the release tarball
-tar -xzf Ghostty-Blood-linux-$(uname -m).tar.gz
-cd Ghostty-Blood-linux-$(uname -m) && ./install.sh
-
-# or from a source checkout (builds release binary, then installs per-user)
-make install          # installs ~/.local/bin/ghostty + desktop entry + icons
-make install-uninstall
-```
-
-The installer also works with `PREFIX=/usr/local` for a system-wide install.
-
-### macOS (Apple Silicon)
-
-On a Mac with Xcode command line tools and Blood 0.0.30 on `PATH`:
-
-```sh
-scripts/build-macos.sh            # builds dist/Ghostty Blood.app + dist/Ghostty-Blood-macOS.zip
-packaging/macos/install.sh        # copies to /Applications or ~/Applications
-```
-
-### Cross-platform CI
-
-[.github/workflows/build.yml](.github/workflows/build.yml) builds release artifacts on
-`ubuntu-latest`, `macos-latest` and `windows-latest` (manual `workflow_dispatch` or `v*` tags).
-
-## Platform, shell and terminal support
-
-| Platform | Backend | Status |
+| Platform | Recommended | Also provided |
 |---|---|---|
-| Windows 10/11 x64 | Win32 + DirectComposition + D3D12 + DirectWrite + IMM32 + UIA, ConPTY | PE verified; native CI build + tests pass; not launched on hardware here |
-| Linux x64/arm64 | Wayland/X11 + wgpu (Vulkan), POSIX PTY | Built + tested here (aarch64) and in CI (x86-64) |
-| macOS arm64 | AppKit + Metal, POSIX PTY | Built, tested and bundled by CI on `macos-latest`; not launched here |
+| Windows 10/11 x64 | `Antyam-Setup-0.1.0.exe` (NSIS wizard) | `Antyam-0.1.0.msi`, `Antyam-windows-x64.zip` (`install.ps1`) |
+| Linux x64 / arm64 | `antyam_0.1.0_amd64.deb` (`sudo apt install ./antyam_0.1.0_amd64.deb`) | `Antyam-linux-x86_64.tar.gz` / `Antyam-linux-aarch64.tar.gz` (run `./install.sh`) |
+| macOS arm64 | `Antyam-0.1.0.dmg` (drag to Applications) | `Antyam-0.1.0.pkg`, `Antyam-macOS.zip` |
 
-- **Shells:** PowerShell, PowerShell 7, Command Prompt, Git Bash/MSYS2, WSL, Bash, Zsh, Fish, POSIX sh.
-- **Environment:** `TERM=xterm-256color`, `COLORTERM=truecolor`, `TERM_PROGRAM=GhosttyBlood`.
-- **Terminal programs:** 256-color + truecolor, alternate screen, mouse reporting (SGR + legacy),
-  bracketed paste, focus events, Kitty keyboard + graphics protocols, OSC 7/9/52/133, IME.
-- Full feature comparison against Ghostty, Windows Terminal, kitty, Alacritty, WezTerm and iTerm2 —
-  including what is **not** implemented yet — is in [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+**Windows (per-user, no admin):** run `Antyam-Setup-0.1.0.exe`. It installs to
+`%LOCALAPPDATA%\Programs\Antyam`, creates Start Menu/optional Desktop shortcuts, adds `antyam` to
+your user PATH, registers "Open Antyam here" in Explorer, and adds an entry in Settings → Apps.
+Uninstall from there (your config in `%APPDATA%\antyam` is kept). The zip/`install.ps1` route does
+the same from PowerShell. The exe is unsigned, so SmartScreen may ask for **More info → Run
+anyway**.
+
+**Linux:** `sudo apt install ./antyam_0.1.0_*.deb` (or `tar -xzf` + `./install.sh` for a per-user
+`~/.local` install). Installs `antyam`, desktop entry, icons and bash completion; the `.deb`
+registers Antyam as an `x-terminal-emulator` alternative and MIME handler.
+
+**macOS:** open the `.dmg`, drag Antyam to Applications. Or `sudo installer -pkg
+Antyam-0.1.0.pkg -target /`. The app is ad-hoc signed (not notarized); right-click → Open the
+first time if Gatekeeper asks.
+
+**Build from source:** `make build`, `make verify`, `make package-linux`, `make package-windows`,
+`make package-macos` (see [Build](#build)). Releases are produced by
+[.github/workflows/build.yml](.github/workflows/build.yml) on Linux, macOS and Windows runners.
 
 ## Features
 
-**Terminal**
+**Interface**
 
-- Multi-window, multi-tab, resizable binary-tree split panes, tab reordering, MRU tab switching.
-- **Quick Terminal**: a floating drop-down toggled from a global hotkey (`quick_terminal_hotkey`),
-  hides on focus loss, positioned with Ghostty's `quick-terminal-position` (`top` default, `bottom`,
-  `left`, `right`, `center`) and `quick-terminal-size` (`%` of the screen along the placement axis).
-- **1,340 themes**: 42 curated (Blood Dark/Light + bterm catalog) plus 1,298 Ghostty themes from the
-  Ghostty themes release `2026-12-21`. `theme = "light:Catppuccin Latte,dark:Catppuccin Mocha"`
-  works; any bundled theme is selectable by name in `config.toml`, `+list-themes`, or the palette.
-- Fonts: monospace family, `font_size`, `line_height`, `cell_width`, `font_features`
-  (CSS-style features passed to the host font engine, e.g. `-calt`, `ss01`).
-- Background opacity, translucent window (`glass`), inactive-pane opacity, padding.
-- Find (`Ctrl+Shift+F`), copy/paste with clipboard-write policy (`allow`, `deny`, `ask`), copy on
-  select, safe-paste confirmation, OSC 52 clipboard, selection to sanitized HTML.
-- OSC 8 hyperlinks (hover/click, local-file reveal), OSC 0/2 titles, OSC 7 / 9;9 working directory,
-  OSC 133 prompt marks and prompt jumping, shell integration hooks (Zsh/Bash/Fish).
-- Notifications (OSC 9, OSC 777, OSC 99), progress bars (OSC 9;4), pointer shapes (OSC 22),
-  DEC 2026 synchronized output, DEC line sizes and soft-wrap reflow on resize.
-- Kitty graphics protocol (inline images, animations, Unicode placeholders, z-order) and custom PUA
-  glyphs, decoded into GPU textures by `ui.terminal`.
-- IME preedit/commit, password-prompt handling, accessibility descriptions for the terminal root,
-  find bar and dialogs.
-- Remote sessions over WebSocket (`--ws`), optional auth header (`--auth-env`), headless 2x PNG
-  capture (`--screenshot`).
-- Command palette (commands + every theme), tabbed Settings modal with live apply, close
-  confirmations, fullscreen toggle, **Terminal Inspector**, **Copy Scrollback**.
+- Slim **status bar**: Antyam mark, active directory, broadcast chip, update/version chip (one
+  click to check/download/restart), and the current theme chip (opens the theme-filtered palette).
+- Native tab strip with accent-ringed active tab, unread dots, per-pane progress (OSC 9;4), and
+  overflow badge; resizable binary-tree split panes with focus ticks.
+- **Quick Terminal** drop-down (`quick_terminal_hotkey`) with Ghostty placement (`top` default,
+  `bottom`, `left`, `right`, `center`) and size controls.
+- **Command palette** (grouped commands + all 1,340 themes, footer key hints, counts), tabbed
+  **Settings** (Appearance, Text, Terminal, Behavior, Shortcuts, About) with live apply, and a
+  right-docked **Terminal Inspector** drawer.
+- **1,340 themes** (42 curated including Antyam Dark/Light + 1,298 Ghostty themes) with dark/light
+  filter, searchable full catalog, shuffle, and cycling actions (`next_theme`, `previous_theme`,
+  `random_theme`) with toasts.
+- Fonts and typography controls: family, size, line height, cell width, OpenType feature strings
+  (`-calt`, `ss01`, …), padding, background opacity, translucent window mode, inactive-pane
+  opacity, cursor blink.
+- **Broadcast input** across panes in the active tab; **Copy Scrollback**; find with match count;
+  save selection as HTML; safe-paste confirmation; clipboard-write policy (`allow`/`deny`/`ask`).
 
-**Ghostty compatibility**
+**Terminal capabilities**
 
-- **Ghostty config import** (Settings → Import from Ghostty, confirmation required; existing
-  config backed up as `*.bak`). Imported keys: `theme`, `font-family`, `font-size`, `font-feature`,
-  `background-opacity`, `unfocused-split-opacity`, `window-padding-x`, `window-padding-y`,
-  `scrollback-limit`, `shell-integration`, `confirm-close-surface`, `copy-on-select`,
-  `cursor-style-blink`, `macos-option-as-alt`, `quick-terminal-position`, `quick-terminal-size`,
-  and `keybind` (including `clear`, `unbind`, `text:` payloads, `=` chords). Unknown options are
-  reported as warnings.
-- **Ghostty discovery paths**: macOS `~/Library/Application Support/com.mitchellh.ghostty/config`;
-  Linux `$XDG_CONFIG_HOME/ghostty/config` then `~/.config/ghostty/config`; Windows
-  `%APPDATA%\ghostty\config` then `%LOCALAPPDATA%\ghostty\config`.
-- **Ghostty-style `+` CLI**: `+list-themes [--plain] [--dark|--light|--color=dark|light|all]`,
-  `+list-keybinds`, `+list-actions`, `+list-colors [--plain] [theme]`, `+show-config [--default]`,
-  `+version`.
-- **Ghostty-style keybind actions** (`new_tab`, `close_surface`, `new_split:right`, `goto_split:left`,
-  `resize_split:...`, `toggle_quick_terminal`, `toggle_command_palette`, `start_search`,
-  `copy_to_clipboard`, `jump_to_prompt:-1`, `toggle_fullscreen`, `toggle_inspector` /
-  `inspector:toggle`, `text:...`, …) plus `next_theme`, `previous_theme`, `random_theme`,
-  `copy_scrollback` — see `ghostty +list-actions`.
-- Native TOML config at `$XDG_CONFIG_HOME/ghostty/config.toml` (Windows
-  `%APPDATA%\ghostty\config.toml`) with live hot-reload; separate from Ghostty's own config.
+- 256-color + truecolor, alternative screen, scroll regions, DEC modes, mouse reporting (SGR +
+  legacy), bracketed paste, focus events, Kitty keyboard protocol, Kitty graphics protocol
+  (images, animations, placeholders, z-order), custom PUA glyphs, OSC 0/2 titles, OSC 7 / 9;9 cwd,
+  OSC 8 hyperlinks, OSC 9/777/99 notifications, OSC 9;4 progress, OSC 22 pointer shapes,
+  OSC 52 clipboard, DEC 2026 synchronized output, soft-wrap reflow, IME preedit/commit, secure
+  password-prompt input, and accessibility/UIA tree.
+- Shell integration hooks for Bash, Zsh and Fish (prompt marks, cwd reporting, exit status,
+  `jump_to_prompt`); environment sets `TERM=xterm-256color`, `COLORTERM=truecolor`,
+  `TERM_PROGRAM=GhosttyBlood` for compatibility with terminal-aware tools.
+- Shells: PowerShell/pwsh, Command Prompt, Git Bash/MSYS2, WSL, Bash, Zsh, Fish, POSIX sh.
 
-## What "Ghostty-compatible" means
+**Application & platform**
 
-It means config and theme compatibility plus the terminal features listed above. It does **not**
-mean a port of Ghostty's Zig source, nor complete feature parity with every terminal:
+- **Updates**: background check against GitHub Releases; downloads the platform binary to the
+  per-user state directory and swaps it in after exit, then relaunches. Status JSON is shared
+  between the worker and GUI; `auto_update` config key toggles it.
+- **Session/window**: multi-window, tabs, splits, zoom, equalize, tab reordering, close
+  confirmations, fullscreen (`F11` / `Cmd+Ctrl+F`), quick terminal, remote WebSocket sessions
+  (`--ws`), headless 2× PNG screenshots.
+- **OS integration**: Windows Start Menu, PATH, Explorer folder context menu, App Paths, Add/Remove
+  Programs; Linux `.desktop` entry, icons, MIME handler, `x-terminal-emulator` alternative; macOS
+  `.app` bundle in `/Applications` with developer-tools category metadata.
+- **Ghostty compatibility**: config import (theme, font-family/size/features, background-opacity,
+  window-padding, scrollback-limit, shell-integration, confirm-close-surface, copy-on-select,
+  cursor-style-blink, macos-option-as-alt, quick-terminal-position/size, keybinds, …), Ghostty
+  discovery paths (`~/.config/ghostty/config`, `%APPDATA%\ghostty\config`, macOS Application
+  Support), Ghostty-style `+` CLI (`+list-themes`, `+list-keybinds`, `+list-actions`,
+  `+list-colors`, `+show-config`, `+version`) and keybind action names.
 
-- The emulator is Blood's `pkg/vt` (VT500/xterm, Kitty graphics/keyboard, OSC 133, Sixel parsing,
-  DEC 2026, reflow), not `libghostty-vt`. VT conformance is checked by our own corpus
-  (`conformance_tests.blood`) and the 173-test suite, not diffed against Ghostty's test suite.
-- Ghostty config's inline `background` / `foreground` / `palette` overrides, `window-decoration`,
-  `background-blur`, `gtk-single-instance` and similar platform options are not imported (they warn
-  as ignored).
-- Not yet implemented (see [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)): tab drag reordering,
-  sessions/saved profiles, broadcast input to panes, background images, full Sixel rendering,
-  built-in SSH/serial.
-- `wss://` remote sessions use Blood's unaudited TLS backend (`tls.Unaudited`) — not for production.
+See [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for the full comparison against Ghostty,
+Windows Terminal, kitty, Alacritty, WezTerm and iTerm2, and [docs/RESEARCH.md](docs/RESEARCH.md)
+for the 2026 competitor research that drove this release. Features still on the roadmap:
+tab drag/tear-out, saved sessions/profiles, background images, full Sixel rendering, tmux control
+mode, vi copy mode, built-in SSH/serial, and AI command blocks.
 
 ## Build
 
-Requirements: **Blood 0.0.30**, Clang 19+ (21 tested), and the platform libraries below.
+Requirements: **Blood 0.0.30**, Clang 19+ (21 tested), platform libraries below. Release builds
+use `--opt s --lto thin` for small, fast binaries.
 
 ### Linux (host build)
 
@@ -199,65 +159,49 @@ EOF
 chmod +x bin/wgpu-clang
 
 export BLOOD_CC="$HOME/.local/wgpu-native/bin/wgpu-clang"
-blood check
-blood test                      # 173 tests
-blood build --release ghostty.main -o dist/ghostty-linux
-make package-linux              # dist/Ghostty-Blood-linux-<arch>.tar.gz
+blood check && blood test                      # 181 tests
+blood build --release --opt s --lto thin antyam.main -o dist/antyam-linux
+make package-linux                             # tar.gz + .deb
 ```
 
-### Windows (native build)
+### Windows
 
-Install Blood 0.0.30 from its official installer, Visual Studio Build Tools (C++ desktop workload +
-Windows SDK) and LLVM/Clang, then:
+Native: install Blood 0.0.30, Visual Studio Build Tools (C++ workload + Windows SDK) and
+LLVM/Clang, then:
 
 ```powershell
-blood test
-blood build --release ghostty.main -o dist\ghostty.exe
-.\dist\ghostty.exe
+blood build --release --opt s --lto thin antyam.main -o dist\antyam-windows-x64.exe
 ```
 
-### Cross-compile the Windows exe from Linux
-
-Blood's Windows target is `x86_64-pc-windows-msvc`; on Linux, `clang` + `lld-link` need a Windows
-SDK/CRT from `xwin`, bind-mounted at `/usr/local/include/xwin` (see
-[scripts/setup-windows-cross.sh](scripts/setup-windows-cross.sh)).
-
-```sh
-scripts/setup-windows-cross.sh
-scripts/build-windows.sh        # dist/ghostty-windows-x64.exe
-```
+Cross-compile from Linux: `scripts/setup-windows-cross.sh && scripts/build-windows.sh`, then
+`packaging/windows/build-installers.sh` (requires `nsis` + `msitools`) builds
+`Antyam-Setup-0.1.0.exe` and `Antyam-0.1.0.msi`.
 
 ### macOS
 
 ```sh
-scripts/build-macos.sh          # dist/Ghostty Blood.app, dist/Ghostty-Blood-macOS.zip
-packaging/macos/install.sh
+scripts/build-macos.sh      # Antyam.app, zip, .pkg, .dmg, raw arm64 binary
 ```
 
 ## Run and configure
 
 ```sh
-ghostty                          # one live shell, no wizard
-ghostty --cmd "ssh host"         # run a command instead of the login shell
-ghostty --dir ~/code --dark      # start directory, force a theme polarity
-ghostty --config path/config.toml
-ghostty --demo                   # renderer showcase
-ghostty --demo --headless-mode settings --screenshot out.png
-ghostty +list-themes --plain | wc -l      # 1340
-ghostty +list-colors "Kanagawabones"
-ghostty +show-config --default
+antyam                          # one live shell, no wizard
+antyam --cmd "ssh host"         # run a command instead of the login shell
+antyam --dir ~/code --dark      # start directory, force theme polarity
+antyam --config path/config.toml
+antyam --check-update           # check GitHub Releases and print the result
+antyam --demo --headless-mode about --screenshot out.png
+antyam +list-themes --plain | wc -l      # 1340
+antyam +show-config --default
 ```
 
-- Native config (TOML): `~/.config/ghostty/config.toml` (Windows `%APPDATA%\ghostty\config.toml`),
-  or `--config <path>`. Keys mirror the importer names in snake_case plus `quick_terminal_position`
-  and `quick_terminal_size`.
-- Ghostty config: put it at the usual Ghostty path and use **Settings → Import from Ghostty**; the
-  current config is backed up to `<config>.bak` first.
-
-Example `config.toml`:
+Native config: `~/.config/antyam/config.toml` (Windows `%APPDATA%\antyam\config.toml`), or
+`--config <path>`. Keys mirror the importer names in snake_case plus `quick_terminal_position`,
+`quick_terminal_size` and `auto_update`.
 
 ```toml
-theme = "light:Catppuccin Latte,dark:Catppuccin Mocha"
+theme = "light:Antyam Light,dark:Antyam Dark"
 font_family = "JetBrains Mono"
 font_size = 14.0
 background_opacity = 0.95
@@ -266,44 +210,41 @@ quick_terminal_position = "top"
 quick_terminal_size = 0.5
 shell_integration = true
 confirm_close = true
+auto_update = true
 ```
+
+Ghostty config: put it at the usual Ghostty path and use **Settings → Import from Ghostty**; the
+current config is backed up to `<config>.bak` first.
 
 ## Verification
 
 ```sh
-scripts/verify.sh          # check + 173 tests + CLI conformance + screenshots
-scripts/conformance.sh     # replay the VT conformance corpus (5 tests)
+scripts/verify.sh          # check + 181 tests + CLI conformance + release build + screenshots
+scripts/conformance.sh     # replay the VT conformance corpus
 ```
 
-- `blood check` and `blood test`: **173/173 pass** — config/TOML round-trips, Ghostty import, theme
-  catalog (every theme resolves; polarity matches luminance), keymap/chord parsing, layout/tab/split
-  state machine, chrome rendering contracts, inspector, notifications, CLI formatters, conformance.
-- `conformance_tests.blood`: SGR truecolor/256/attributes/underline; OSC 0/7/8/133; alternate
-  screen, DECSC/DECRC, DEC 2026, reflow resize; wide/combining graphemes and search; DA/CPR/OSC 52.
-- CLI smoke checks: `+version` (0.1.0), `+list-themes` (1340 names), `+list-actions`,
-  `+list-keybinds`, `+list-colors`, `+show-config --default`.
-- Headless render: `--demo --headless-mode terminal|settings|palette|splits|inspector --screenshot`
-  plus a real PTY run under wgpu's software Vulkan adapter.
-- Windows artifact: `llvm-objdump -f` → `coff-x86-64`; `-p` → `Subsystem 00000002 (Windows GUI)`,
-  D3D12/DXGI/DWrite/DComp/DWM/IMM32/GDI32/SHELL32/ole32/OLEAUT32/USER32/KERNEL32 imports; embedded
-  `ICON`, `GROUP_ICON` and VERSIONINFO. Wine on this arm64 host cannot load x86-64 PE binaries.
-- GitHub Actions `Build` workflow (run 53150226444): **linux**, **macos** and **windows** jobs all
-  succeeded — `blood check`, `blood test`, release build and artifact packaging on each OS.
+- **181/181 tests pass** — config/TOML round-trips, Ghostty import, theme catalog (all 1,340
+  themes resolve; Antyam Dark/Light signature palettes pinned), keymap/action parsing, layout/tab/
+  split state machine, chrome rendering contracts, status bar, About/Updates tab, inspector,
+  notifications, CLI formatters, updater semver/JSON/status helpers, broadcast mirror, conformance.
+- CLI smoke checks: `+version` (Antyam 0.1.0), `+list-themes` (1340), `+list-actions` (includes
+  `toggle_broadcast_input`, `check_for_updates`, `copy_scrollback`, `toggle_inspector`,
+  `toggle_fullscreen`, theme actions), `+list-keybinds`, `+list-colors`, `+show-config --default`.
+- Headless render: `--demo --headless-mode terminal|settings|about|palette|splits|inspector
+  --screenshot`, plus a real PTY run, under wgpu's software Vulkan adapter.
+- Windows PE verified structurally (x86-64, GUI subsystem, D3D12/DXGI/DWrite/DComp/DWM/IMM32/
+  GDI32/SHELL32/ole32/OLEAUT32/USER32/KERNEL32 imports, embedded icon + VERSIONINFO `0.1.0`).
+- GitHub Actions builds, tests and packages Linux x86-64, macOS arm64 and Windows x64; installers
+  are built in CI (`setup.exe` + MSI with NSIS/wixl, `.pkg`/`.dmg` on macOS, `.deb`/tar on Linux).
 
-## Bot review
+## Research & credits
 
-All 24 Hermes bot profiles on the build box were consulted; replies are kept verbatim in
-[bot-replies/](bot-replies) and synthesized in [docs/BOT_REVIEW.md](docs/BOT_REVIEW.md). The
-consensus "single best feature" was **Quick Terminal**, so Ghostty's placement/size options drive
-the drop-down. The CTO's conformance gate became `conformance_tests.blood` and `scripts/verify.sh`;
-visual-brand's drop-cursor motif became `assets/ghostty.ico`; docs-writer/editor shaped this README.
-
-## Credits and license
-
-- This project: MIT (see [LICENSE](LICENSE)).
-- Blood compiler, `std`, `pkg/*`, and `apps/bterm` (host basis): MIT, Copyright (c) 2026 Anomaly —
-  see [NOTICE.md](NOTICE.md).
-- Ghostty themes (1,298 files) come from Ghostty's published theme release, originally from
-  iTerm2-Color-Schemes (MIT, Copyright (c) 2011 to Present Mark Badolato). GHOSTTY is the name of
-  the Ghostty project; this project uses "Ghostty" only to describe config/theme compatibility and
-  is not affiliated with or endorsed by it.
+- Deep research summary and sources: [docs/RESEARCH.md](docs/RESEARCH.md).
+- Feature matrix and gaps: [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
+- All 24 Hermes bot profiles consulted on the original build are archived under
+  [bot-replies/](bot-replies) and summarized in [docs/BOT_REVIEW.md](docs/BOT_REVIEW.md).
+- This project: MIT (see [LICENSE](LICENSE)). Blood compiler/std/packages and `apps/bterm`:
+  MIT, Copyright (c) 2026 Anomaly. Ghostty themes: from Ghostty's published theme release,
+  originally iTerm2-Color-Schemes (MIT, Copyright (c) 2011 to Present Mark Badolato). See
+  [NOTICE.md](NOTICE.md). Antyam uses "Ghostty" only to describe config/theme compatibility and is
+  not affiliated with or endorsed by it.

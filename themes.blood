@@ -1,14 +1,14 @@
-/// Bundled terminal colour theme catalog and spec resolver for Ghostty Blood (`namespace ghostty`).
+/// Bundled terminal colour theme catalog and spec resolver for Antyam (`namespace antyam`).
 /// Kept separate from `main.blood` so config parsing and unit tests can resolve palettes without
 /// pulling in the GUI host loop.
-namespace ghostty
+namespace antyam
 
 /// Canonical display names for the 1340 bundled terminal themes: 42 curated themes first
-/// (Blood Dark, Blood Light, then the bterm catalog), followed by 1298 Ghostty themes
+/// (Antyam Dark, Antyam Light, then the bterm catalog), followed by 1298 Ghostty themes
 /// (Ghostty themes release 2026-12-21, minus names already in the curated set).
 priv const BT_THEME_NAMES: [str; 1340] = [
-    "Blood Dark",
-    "Blood Light",
+    "Antyam Dark",
+    "Antyam Light",
     "Catppuccin Mocha",
     "Catppuccin Latte",
     "Tokyo Night",
@@ -1351,8 +1351,8 @@ priv const BT_THEME_NAMES: [str; 1340] = [
 
 /// Whether each entry of `BT_THEME_NAMES` (same index) is a dark palette.
 priv const BT_THEME_IS_DARK: [bool; 1340] = [
-    true,  // Blood Dark
-    false, // Blood Light
+    true,  // Antyam Dark
+    false, // Antyam Light
     true,  // Catppuccin Mocha
     false, // Catppuccin Latte
     true,  // Tokyo Night
@@ -2693,7 +2693,7 @@ priv const BT_THEME_IS_DARK: [bool; 1340] = [
     true,  // 🇺🇸 U.S. Space Force
 ]
 
-/// Built-in themes as indexes into `BT_THEME_NAMES`, in list order: Blood Dark and Blood Light
+/// Built-in themes as indexes into `BT_THEME_NAMES`, in list order: Antyam Dark and Antyam Light
 /// first, then the rest by name. Callers filter by `BT_THEME_IS_DARK` so appearance has one owner.
 priv const THEME_DISPLAY_ORDER: [u64; 42] = [
     0, 1, 29, 31, 30, 15, 3, 16, 2, 35, 34, 8, 24, 25, 36, 37, 13, 14, 6, 7, 27,
@@ -2709,7 +2709,7 @@ priv fn bt_hex(v: u32) -> vt.Rgb {
     }
 }
 
-/// Packed `0xRRGGBB` palette for one built-in theme after Blood Dark and Blood Light.
+/// Packed `0xRRGGBB` palette for one built-in theme after Antyam Dark and Antyam Light.
 /// `base` holds `[fg, bg, cursor, cursor_text, selection_bg, match_bg, active_match_bg, link]`.
 priv struct BtThemeSpec {
     sel_alpha: f32,
@@ -9454,11 +9454,44 @@ priv fn bt_theme_is_dark(name: str) -> Option<bool> {
     .Some(BT_THEME_IS_DARK[idx])
 }
 
+/// Signature Antyam dark theme: deep blue-graphite surface with ember accents and a
+/// high-contrast ANSI palette.
+priv fn bt_antyam_dark() -> ui.terminal.Theme {
+    let ansi: [vt.Rgb; 16] = [
+        bt_hex(0x1A202C), bt_hex(0xFF6B6B), bt_hex(0x7EE787), bt_hex(0xF2CC60),
+        bt_hex(0x6CB6FF), bt_hex(0xD2A8FF), bt_hex(0x56D4DD), bt_hex(0xC9D1D9),
+        bt_hex(0x5A6577), bt_hex(0xFF8B8B), bt_hex(0x98F0A0), bt_hex(0xFFE08A),
+        bt_hex(0x93C5FD), bt_hex(0xE2C4FF), bt_hex(0x7CE7EE), bt_hex(0xF5F8FC),
+    ]
+    ui.terminal.Theme {
+        fg: bt_hex(0xE7ECF3), bg: bt_hex(0x0A0D13), cursor: bt_hex(0xFF6B5E),
+        cursor_text: bt_hex(0x0A0D13), selection_bg: bt_hex(0x2B3547), selection_alpha: 0.55,
+        match_bg: bt_hex(0x3A4154), active_match_bg: bt_hex(0x8A5A2E),
+        link_color: bt_hex(0x7FB2FF), ansi,
+    }
+}
+
+/// Signature Antyam light theme: paper-white surface with crimson cursors and crisp ANSI hues.
+priv fn bt_antyam_light() -> ui.terminal.Theme {
+    let ansi: [vt.Rgb; 16] = [
+        bt_hex(0x2A3242), bt_hex(0xD93A3A), bt_hex(0x1F8A4C), bt_hex(0xA86A00),
+        bt_hex(0x2563EB), bt_hex(0x8B46C9), bt_hex(0x0E7C86), bt_hex(0xC5CDDA),
+        bt_hex(0x667085), bt_hex(0xF05252), bt_hex(0x2FA866), bt_hex(0xC48A1A),
+        bt_hex(0x4B83F0), bt_hex(0xA56AE0), bt_hex(0x1B9AA5), bt_hex(0xF3F6FB),
+    ]
+    ui.terminal.Theme {
+        fg: bt_hex(0x1C2230), bg: bt_hex(0xF7F8FB), cursor: bt_hex(0xD6382F),
+        cursor_text: bt_hex(0xFFFFFF), selection_bg: bt_hex(0xCBD6E6), selection_alpha: 0.55,
+        match_bg: bt_hex(0xFFE8A3), active_match_bg: bt_hex(0xFFC46B),
+        link_color: bt_hex(0x1A66D9), ansi,
+    }
+}
+
 /// Looks up one of the 1340 bundled themes by ASCII-trimmed, ASCII case-insensitive name.
 priv fn bt_theme_by_name(name: str) -> Option<ui.terminal.Theme> {
     let .Some(idx) = bt_theme_index(name) else { return .None }
-    if idx == 0 { return .Some(ui.terminal.Theme.dark()) }
-    if idx == 1 { return .Some(ui.terminal.Theme.light()) }
+    if idx == 0 { return .Some(bt_antyam_dark()) }
+    if idx == 1 { return .Some(bt_antyam_light()) }
     let slot = idx - 2
     if slot >= BT_THEME_PALETTES.len() { return .None }
     .Some(bt_make_theme(BT_THEME_PALETTES[slot]))

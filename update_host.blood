@@ -1,0 +1,298 @@
+/// Host-side updater plumbing for Antyam. Talks to GitHub through the platform's built-in
+/// HTTP client (`curl` on Linux/macOS, PowerShell on Windows) so the GUI binary stays small and
+/// the check runs in a detached worker process instead of blocking the UI thread.
+namespace antyam
+
+priv const UP_LATEST_URL: str = "https://api.github.com/repos/Nikhiluuuuuuuuu/antyam/releases/latest"
+/// How often the running app polls the worker's status file.
+priv const UP_POLL_NS: u64 = 900_000_000u64
+
+/// Per-user state directory for update status and staged downloads.
+priv fn up_state_dir() -> Option<str> needs { std.sys.Env } {
+    let os: std.os.Os = std.os.target()
+    if os is .Windows {
+        let .Some(base) = std.sys.Env.var("LOCALAPPDATA") else { return .None }
+        return .Some(std.path.join(base, "Antyam"))
+    }
+    if os is .MacOs {
+        let .Some(home) = std.sys.Env.var("HOME") else { return .None }
+        return .Some(std.path.join(std.path.join(home, "Library/Application Support"), "Antyam"))
+    }
+    if std.sys.Env.var("XDG_STATE_HOME") is .Some(xdg) {
+        return .Some(std.path.join(xdg, "antyam"))
+    }
+    let .Some(home) = std.sys.Env.var("HOME") else { return .None }
+    .Some(std.path.join(home, ".local/state/antyam"))
+}
+
+/// Path of the status document shared by the worker and the GUI.
+priv fn up_state_path() -> Option<str> needs { std.sys.Env } {
+    let .Some(dir) = up_state_dir() else { return .None }
+    .Some(std.path.join(dir, "update.json"))
+}
+
+priv fn up_write_status(st: UpStatus) needs { std.sys.Env, std.sys.Fs } {
+    let .Some(dir) = up_state_dir() else { return }
+    let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
+    let .Some(path) = up_state_path() else { return }
+    let _ = try {
+        std.sys.Fs.write(path, std.bytes.of_str(up_status_encode(st)))?;
+        true
+    } catch { _ => false }
+}
+
+priv fn up_read_status() -> Option<UpStatus> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(path) = up_state_path() else { return .None }
+    let text: str = try { std.sys.Fs.read_text(path)? } catch { _ => return .None }
+    up_status_decode(text)
+}
+
+priv fn up_print(verbose: bool, msg: str) needs { std.sys.Stdio } {
+    if !verbose { return }
+    let _ = try { std.sys.Stdio.write_out(std.bytes.of_str(std.text.concat(msg, "\n")))?; true }
+        catch { _ => false }
+}
+
+/// Runs `argv` with a timeout, returning captured stdout when the process exits 0.
+priv fn up_run_argv(argv: Vec<str>, timeout_ns: u64) -> Option<str> needs { std.sys.Process } {
+    let mut_cmd = std.sys.argv_command(argv)
+    mut_cmd.timeout_ns = timeout_ns
+    let out: std.sys.Output = try { std.sys.Process.run_status(mut_cmd)? } catch { _ => return .None }
+    match out.status {
+        std.sys.Exit.Code { code: 0 } => .Some(out.stdout.clone()),
+        _ => .None,
+    }
+}
+
+priv fn up_sh_quote(s: str) -> str {
+    // Wrap in single quotes, replacing every ' with '\''.
+    let out: str = "'"
+    let i: u64 = 0u64
+    while i < s.len() {
+        if s.byte(i) == '\'' {
+            out.push("'\\''")
+        } else {
+            out.push(s[i..i + 1u64].clone())
+        }
+        i += 1u64
+    }
+    out.push("'")
+    out
+}
+
+priv fn up_ps_quote(s: str) -> str {
+    // PowerShell single-quoted strings double the quote character.
+    let out: str = "'"
+    let i: u64 = 0u64
+    while i < s.len() {
+        if s.byte(i) == '\'' {
+            out.push("''")
+        } else {
+            out.push(s[i..i + 1u64].clone())
+        }
+        i += 1u64
+    }
+    out.push("'")
+    out
+}
+
+/// Fetches a small text document (the latest-release JSON).
+priv fn up_http_get_text(url: str) -> Option<str> needs { std.sys.Process, std.sys.Env } {
+    if std.os.target() is .Windows {
+        let script: str = std.text.concat(
+            "$$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; (Invoke-WebRequest -UseBasicParsing -Uri ",
+            std.text.concat(up_ps_quote(url), " -Headers @{'User-Agent'='Antyam';'Accept'='application/vnd.github+json'}).Content"),
+        )
+        return up_run_argv(["powershell", "-NoProfile", "-Command", script], 30_000_000_000u64)
+    }
+    let script: str = std.text.concat(
+        "curl -fsSL --max-time 25 -H 'User-Agent: Antyam' -H 'Accept: application/vnd.github+json' ",
+        up_sh_quote(url),
+    )
+    up_run_argv(["sh", "-c", script], 30_000_000_000u64)
+}
+
+/// Downloads `url` to `dest`. Returns true only when the file exists afterwards.
+priv fn up_download(url: str, dest: str) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if std.os.target() is .Windows {
+        let script: str = std.text.concat(
+            "$$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri ",
+            std.text.concat(up_ps_quote(url), std.text.concat(" -OutFile ", up_ps_quote(dest))),
+        )
+        let _ = up_run_argv(["powershell", "-NoProfile", "-Command", script], 180_000_000_000u64)
+    } else {
+        let script: str = std.text.concat(
+            "curl -fsSL --max-time 180 -o ",
+            std.text.concat(up_sh_quote(dest), std.text.concat(" ", up_sh_quote(url))),
+        )
+        let _ = up_run_argv(["sh", "-c", script], 190_000_000_000u64)
+    }
+    Fs_exists(dest)
+}
+
+priv fn Fs_exists(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { _ => false }
+}
+
+/// Looks up the installed Antyam executable path for self-replacement / relaunch.
+priv fn up_self_exe() -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    // Prefer what the shell resolves for `antyam`; covers Homebrew, /usr/bin, PATH installs.
+    if std.os.target() is .Windows {
+        if up_run_argv(["where", "antyam"], 5_000_000_000u64) is .Some(out) {
+            for line in out.lines() {
+                let p: str = line.trim()
+                if p.len() > 0u64 && Fs_exists(p) { return .Some(p.clone()) }
+            }
+        }
+    } else {
+        if up_run_argv(["sh", "-c", "command -v antyam"], 5_000_000_000u64) is .Some(out) {
+            let p: str = out.lines()[0u64].trim()
+            if p.len() > 0u64 && Fs_exists(p) { return .Some(p.clone()) }
+        }
+    }
+    let os: std.os.Os = std.os.target()
+    if os is .Windows {
+        if std.sys.Env.var("LOCALAPPDATA") is .Some(base) {
+            let p: str = std.path.join(std.path.join(std.path.join(base, "Programs"), "Antyam"), "antyam.exe")
+            if Fs_exists(p) { return .Some(p) }
+        }
+    } else if os is .MacOs {
+        if std.sys.Env.var("HOME") is .Some(home) {
+            let mac_app: str = std.path.join(
+                std.path.join(home.clone(), "Applications/Antyam.app"),
+                "Contents/MacOS/antyam",
+            )
+            if Fs_exists(mac_app) { return .Some(mac_app) }
+            let sys_app: str = "/Applications/Antyam.app/Contents/MacOS/antyam"
+            if Fs_exists(sys_app) { return .Some(sys_app) }
+        }
+    } else {
+        if std.sys.Env.var("HOME") is .Some(home) {
+            let local_bin: str = std.path.join(home.clone(), ".local/bin/antyam")
+            if Fs_exists(local_bin) { return .Some(local_bin) }
+        }
+        if Fs_exists("/usr/local/bin/antyam") { return .Some("/usr/local/bin/antyam") }
+        if Fs_exists("/usr/bin/antyam") { return .Some("/usr/bin/antyam") }
+    }
+    .None
+}
+
+/// Spawns a detached worker process via the platform shell so the GUI never blocks or leaks
+/// child handles.
+priv fn up_spawn_worker() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let .Some(exe) = up_self_exe() else { return false }
+    if std.os.target() is .Windows {
+        let script: str = std.text.concat(
+            "Start-Process -WindowStyle Hidden -FilePath ",
+            std.text.concat(up_ps_quote(exe), " -ArgumentList '--update-worker'"),
+        )
+        let _ = up_run_argv(["powershell", "-NoProfile", "-Command", script], 10_000_000_000u64)
+        return true
+    }
+    let script: str = std.text.concat(up_sh_quote(exe), " --update-worker >/dev/null 2>&1 &")
+    let _ = up_run_argv(["sh", "-c", script], 10_000_000_000u64)
+    true
+}
+
+/// Worker entry point: check GitHub, download the platform binary when newer, write status.
+priv fn up_run_worker(verbose: bool) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    up_write_status(UpStatus { state: "checking" })
+    let body: str = match up_http_get_text(UP_LATEST_URL) {
+        .Some(b) => b,
+        .None => {
+            up_write_status(UpStatus { state: "error", message: "could not reach GitHub" })
+            up_print(verbose, "update check failed: could not reach GitHub")
+            return 1u8
+        }
+    }
+    let rel: UpRelease = match up_parse_release(body) {
+        .Some(r) => r,
+        .None => {
+            up_write_status(UpStatus { state: "error", message: "invalid release response" })
+            up_print(verbose, "update check failed: invalid release response")
+            return 1u8
+        }
+    }
+    let latest: str = up_trim_tag(rel.tag_name)
+    if latest.is_empty() || !up_version_gt(latest, VERSION_TRIPLE) {
+        up_write_status(UpStatus { state: "up_to_date", version: VERSION_TRIPLE.clone(), url: rel.html_url.clone() })
+        up_print(verbose, "Antyam ${VERSION_TRIPLE} is up to date")
+        return 0u8
+    }
+    let asset: UpAsset = match up_pick_asset(rel) {
+        .Some(a) => a,
+        .None => {
+            up_write_status(UpStatus {
+                state: "error", version: latest.clone(), url: rel.html_url.clone(),
+                message: "no update asset for this platform",
+            })
+            up_print(verbose, "update ${latest} has no asset for this platform")
+            return 1u8
+        }
+    }
+    let .Some(dir) = up_state_dir() else {
+        up_write_status(UpStatus { state: "error", message: "no writable state directory" })
+        return 1u8
+    }
+    let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
+    let staged: str = std.path.join(dir, "Antyam-${latest}.download")
+    up_write_status(UpStatus {
+        state: "downloading", version: latest.clone(), path: staged.clone(), url: rel.html_url.clone(),
+    })
+    up_print(verbose, "downloading Antyam ${latest} from ${asset.browser_download_url}…")
+    if !up_download(asset.browser_download_url, staged) {
+        up_write_status(UpStatus {
+            state: "error", version: latest.clone(), url: rel.html_url.clone(), message: "download failed",
+        })
+        up_print(verbose, "update download failed")
+        return 1u8
+    }
+    up_write_status(UpStatus {
+        state: "ready", version: latest.clone(), path: staged, url: rel.html_url.clone(), message: "",
+    })
+    up_print(verbose, "update ready: Antyam ${latest} (restart to install)")
+    0u8
+}
+
+/// Writes and launches the detached helper that swaps the staged binary in after this process
+/// exits, then relaunches Antyam. Returns false when the platform paths are unavailable.
+priv fn up_schedule_restart(st: UpStatus) -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if st.path.is_empty() || !Fs_exists(st.path) { return false }
+    let .Some(target) = up_self_exe() else { return false }
+    let .Some(dir) = up_state_dir() else { return false }
+    let _ = try { std.sys.Fs.make_dir_all(dir)?; true } catch { _ => false }
+    if std.os.target() is .Windows {
+        let script_path: str = std.path.join(dir, "update-install.ps1")
+        let script: str = "$$ErrorActionPreference='SilentlyContinue'\nStart-Sleep -Milliseconds 800\n"
+        script = std.text.concat(script, "$$src=")
+        script = std.text.concat(script, up_ps_quote(st.path))
+        script = std.text.concat(script, "\n$$dst=")
+        script = std.text.concat(script, up_ps_quote(target))
+        script = std.text.concat(script, "\nfor ($$i=0; $$i -lt 80; $$i++) { try { Move-Item -Force -LiteralPath $$src -Destination $$dst -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 500 } }\nStart-Process -FilePath $$dst\nRemove-Item -Force -LiteralPath $$PSCommandPath -ErrorAction SilentlyContinue\n")
+        let _ = try { std.sys.Fs.write(script_path.clone(), std.bytes.of_str(script))?; true } catch { _ => false }
+        let runner: str = std.text.concat(
+            "Start-Process -WindowStyle Hidden -FilePath 'powershell' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',",
+            std.text.concat(up_ps_quote(script_path), ")"),
+        )
+        let _ = up_run_argv(["powershell", "-NoProfile", "-Command", runner], 10_000_000_000u64)
+        return true
+    }
+    let script_path: str = std.path.join(dir, "update-install.sh")
+    let script: str = "#!/bin/sh\nsleep 0.6\nif ! mv -f "
+    script = std.text.concat(script, up_sh_quote(st.path))
+    script = std.text.concat(script, " ")
+    script = std.text.concat(script, up_sh_quote(target))
+    script = std.text.concat(script, " 2>/dev/null; then\n  cp -f ")
+    script = std.text.concat(script, up_sh_quote(st.path))
+    script = std.text.concat(script, " ")
+    script = std.text.concat(script, up_sh_quote(target))
+    script = std.text.concat(script, "\nfi\nchmod +x ")
+    script = std.text.concat(script, up_sh_quote(target))
+    script = std.text.concat(script, "\n")
+    script = std.text.concat(script, up_sh_quote(target))
+    script = std.text.concat(script, " >/dev/null 2>&1 &\nrm -f \"$$0\"\n")
+    let _ = try { std.sys.Fs.write(script_path.clone(), std.bytes.of_str(script))?; true } catch { _ => false }
+    let runner: str = std.text.concat("sh ", std.text.concat(up_sh_quote(script_path), " >/dev/null 2>&1 &"))
+    let _ = up_run_argv(["sh", "-c", runner], 10_000_000_000u64)
+    true
+}

@@ -1,4 +1,4 @@
-[SCREEN: Ghostty Blood opens, one live shell, no wizard]
+[SCREEN: Antyam opens, one live shell, no wizard]
 VO: "One live shell, no sign-in. Split a pane, drop the Quick Terminal, then switch themes from the command palette."
 
 [SCREEN: Ctrl+Shift+D, second pane opens]

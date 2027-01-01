@@ -1,5 +1,5 @@
 /// Chrome contracts exercised without a native window, PTY, or filesystem.
-namespace ghostty
+namespace antyam
 
 priv fn cht_model() -> BtWinModel {
     let (ws, _) = ly_workspace_new()
@@ -7,7 +7,7 @@ priv fn cht_model() -> BtWinModel {
         win_id: 1, is_quick: false, is_focused: true,
         win_w: 860.0, win_h: 556.0, top_inset: 0.0,
         ws: move ws, panes: Vec.new<BtPaneEntry>(), cfg: cfg_default(),
-        theme: ui.terminal.Theme.dark(), is_dark: true, home: "/home", platform: .MacOs,
+        theme: bt_theme_or_default("Antyam Dark", .Dark), is_dark: true, home: "/home", platform: .MacOs,
         overlay: .None, palette_entries: Vec.new<BtPaletteEntry>(), palette_filtered: Vec.new<u64>(),
         config_error: "", config_warn_count: 0, config_path: "", has_ghostty: false,
         toast: "", bell_flash: false, native_title: "", dirty: false, pending_msgs: Vec.new<BtMsg>(),
@@ -44,7 +44,7 @@ test "chrome UTF-8 limits count the ellipsis as one scalar" {
 test "chrome title sanitizer strips directional controls and replaces line and terminal controls" {
     assert ch_sanitize_title("") == ""
     assert ch_sanitize_title(" \t\r\n\u{007F}\u{0085}\u{202E}\u{2069} ") == ""
-    assert ch_sanitize_title("  Ghostty Blood  ") == "Ghostty Blood"
+    assert ch_sanitize_title("  Antyam  ") == "Antyam"
     assert ch_sanitize_title("a\u{0000}b\u{001B}c\u{001F}d\u{007F}e") == "a b c d e"
     assert ch_sanitize_title("a\u{0080}b\u{009F}c\u{2028}d\u{2029}e") == "a b c d e"
     assert ch_sanitize_title("a\u{061C}\u{200E}\u{200F}b") == "ab"
@@ -66,11 +66,11 @@ test "chrome tab labels sanitize each source and fall back through pane title, f
     m.panes[0].cwd = "/work/d\u{202E}ir\u{0085}name/"
     assert ly_rename_tab(mut m.ws, 0, .Some("  name\u{001B}wi\u{202D}th\u{007F}controls  "))
     assert bt_tab_label(m, m.ws.tabs[0], 0) == "name with controls"
-    assert ly_rename_tab(mut m.ws, 0, .Some("Ghostty Blood"))
-    assert bt_tab_label(m, m.ws.tabs[0], 0) == "Ghostty Blood"
+    assert ly_rename_tab(mut m.ws, 0, .Some("Antyam"))
+    assert bt_tab_label(m, m.ws.tabs[0], 0) == "Antyam"
     assert ly_rename_tab(mut m.ws, 0, .Some("\r\u{2028}\u{2068}"))
     assert bt_tab_label(m, m.ws.tabs[0], 0) == "build log"
-    m.panes[0].title = "Ghostty Blood"
+    m.panes[0].title = "Antyam"
     assert bt_tab_label(m, m.ws.tabs[0], 0) == "dir name"
     m.panes[0].cwd = "/home"
     assert bt_tab_label(m, m.ws.tabs[0], 0) == "~"
@@ -998,7 +998,8 @@ test "translucent windows paint the ground once in the bar and workspace and nev
     m.top_inset = BT_TABBAR_H_PT
     let root = ui.Rect.new(0.0, 0.0, m.win_w, m.win_h)
     let bar = ui.Rect.new(0.0, 0.0, m.win_w, BT_TABBAR_H_PT)
-    let workspace = ui.Rect.new(0.0, BT_TABBAR_H_PT, m.win_w, m.win_h - BT_TABBAR_H_PT)
+    let wsb = bt_ws_bounds(m)
+    let workspace = ui.Rect.new(wsb.x, wsb.y, wsb.w, wsb.h)
     let (scene, shell) = open_scene(m, 256, .Dark)
     defer scene.close()
     assert fill_alpha_at(shell, root) == 1.0
@@ -1039,8 +1040,9 @@ test "a translucent split paints the ground on both sides when both of its nodes
     defer scene.close()
     let .Some(first) = scene.rect_of(split_id.child("missing_first")) else { assert false; return }
     let .Some(second) = scene.rect_of(split_id.child("missing_second")) else { assert false; return }
-    assert first == ui.Rect.new(0.0, 0.0, 400.0, m.win_h)
-    assert second == ui.Rect.new(401.0, 0.0, 400.0, m.win_h)
+    let ws_h: f32 = bt_ws_bounds(m).h
+    assert first == ui.Rect.new(0.0, 0.0, 400.0, ws_h)
+    assert second == ui.Rect.new(401.0, 0.0, 400.0, ws_h)
     assert fill_alpha_at(shell, first) == 0.5
     assert fill_alpha_at(shell, second) == 0.5
 }
@@ -1211,7 +1213,7 @@ test "hovering a theme previews it without applying it, and clicking applies it"
     let (scene, shell) = open_scene(m, 1024, .Dark)
     defer scene.close()
     let text = ui.OutlineText {}
-    assert node_text_equals(scene, caption_id.child("name"), "Blood Dark")
+    assert node_text_equals(scene, caption_id.child("name"), "Antyam Dark")
     assert node_text_equals(scene, caption_id.child("status"), "Current")
 
     let index = THEME_DISPLAY_ORDER[5]
@@ -1345,7 +1347,7 @@ test "settings header keeps navigation, close, and warning bounds disjoint in wi
         assert tabs_a11y.x + tabs_a11y.w <= warnings_a11y.x + 0.01
         assert warnings_a11y.x + warnings_a11y.w <= hdr.w + 0.01
         assert cht_count_unlabeled_buttons(nodes.view_of()) == 0
-        if width == 320.0 {
+        if width < 560.0 {
             let .Some(sym) = symbol_node else { assert false; return }
             assert sym.role == ui.engine.Role.Group.raw() && sym.value_len == 0u32
             assert cht_node_label(sym, bytes.view_of()) == "2 warnings"
@@ -1362,7 +1364,7 @@ test "appearance theme filter follows active polarity and segmented/slider contr
     let list_id = app_id.child("theme_col").child("themes").child("list")
     let text = ui.OutlineText {}
 
-    // Light mode defaults to the Light segment with Blood Light (index 1) immediately visible.
+    // Light mode defaults to the Light segment with Antyam Light (index 1) immediately visible.
     let m = cht_model()
     m.is_dark = false
     m.theme = ui.terminal.Theme.light()
@@ -1634,4 +1636,39 @@ test "Settings sanitizes preset labels and scopes theme_filter to the open overl
         bt_open_settings(mut app.wins[0])
         assert app.wins[0].model.overlay is .Settings { tab: .Appearance, theme_filter: .None }
     }
+}
+
+test "status bar renders brand, cwd and chips; update-ready adds install action" {
+    let m = cht_model()
+    m.panes.push(cht_pane(m.ws.tabs[0].focused))
+    m.panes[0].cwd = "/home/dev/projects/antyam"
+    m.update_state = "ready"
+    m.update_version = "0.2.0"
+    let bar_id = ui.key("bt_root").child("bt_main").child("bt_status_wrap")
+    let (scene, shell) = open_scene(m, 1024, .Dark)
+    defer scene.close()
+    assert scene.rect_of(bar_id) is .Some(_)
+    assert scene.rect_of(bar_id.child("bt_status").child("brand").child("name")) is .Some(_)
+    assert scene.rect_of(bar_id.child("bt_status").child("cwd")) is .Some(_)
+    assert scene.rect_of(bar_id.child("bt_status").child("chip_install")) is .Some(_)
+    assert scene.rect_of(bar_id.child("bt_status").child("chip_theme")) is .Some(_)
+    // Clicking the theme chip opens the theme-filtered palette.
+    let .Some(theme_rect) = scene.rect_of(bar_id.child("bt_status").child("chip_theme")) else { assert false; return }
+    click_center(mut scene, mut m, theme_rect)
+    assert m.pending_msgs.len() == 1
+    assert m.pending_msgs[0] == .BrowseThemes
+}
+
+test "About settings tab renders hero, updates, and build info" {
+    let m = cht_model()
+    m.overlay = .Settings { tab: .About }
+    let body_id = ui.key("bt_root").child("bt_set_overlay").child("anchor").child("shadow").child("card")
+        .child("pane_wrap").child("pane").child("body")
+        .child(ch_settings_tab_label(.About)).child("about")
+    let (scene, _) = open_scene(m, 1024, .Dark)
+    defer scene.close()
+    assert scene.rect_of(body_id.child("hero")) is .Some(_)
+    assert scene.rect_of(body_id.child("updates").child("update_rows").child("auto_update")) is .Some(_)
+    assert scene.rect_of(body_id.child("updates").child("update_rows").child("status_row").child("Check Now")) is .Some(_)
+    assert scene.rect_of(body_id.child("build").child("build_rows")) is .Some(_)
 }

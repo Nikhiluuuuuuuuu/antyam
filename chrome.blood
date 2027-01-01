@@ -1,7 +1,7 @@
 /// Pure native window chrome, tab bar, split-pane layout view, command palette, settings modal,
-/// and confirmation dialog for `ghostty` (`namespace ghostty`).
+/// and confirmation dialog for `ghostty` (`namespace antyam`).
 /// Kept free of `WindowHost` and I/O calls so all UI state stays declarative over `ui.View<BtMsg>`.
-namespace ghostty
+namespace antyam
 
 priv const BT_TABBAR_H_PT: f32 = 52.0
 /// Unified titlebar / tab bar height on Windows (clears the 32 pt host caption buttons and 6 pt top resize border).
@@ -131,12 +131,13 @@ priv const TEXT_SPECIMEN_HEIGHT_PT: f32 = 116.0
 priv const SLIDER_WIDTH_PT: f32 = 88.0
 priv const CH_TAB_LABEL_CHARS: u64 = 64u64
 
-priv const CH_SETTINGS_TABS: [BtSettingsTab; 5] = [
+priv const CH_SETTINGS_TABS: [BtSettingsTab; 6] = [
     BtSettingsTab.Appearance,
     BtSettingsTab.Typography,
     BtSettingsTab.Terminal,
     BtSettingsTab.Behavior,
     BtSettingsTab.Keybindings,
+    BtSettingsTab.About,
 ]
 
 @derive(Copy, Eq, Show)
@@ -146,6 +147,7 @@ priv enum BtSettingsTab {
     Terminal,
     Behavior,
     Keybindings,
+    About,
 }
 
 @derive(Copy, Eq, Show)
@@ -200,6 +202,10 @@ priv enum BtMsg {
     PickHotkeyPreset(u64),
     BrowseThemes,
     ShuffleTheme,
+    ToggleBroadcast,
+    ToggleAutoUpdate,
+    CheckForUpdates,
+    InstallUpdate,
     ImportGhostty,
     RevealConfig,
     ReloadConfig,
@@ -262,6 +268,13 @@ priv struct BtWinModel {
     priv caption_right_inset: f32 = 0.0,
     /// Right-docked Terminal Inspector drawer is open.
     inspector: bool = false,
+    /// Typed input is mirrored to every pane in the active tab.
+    broadcast_input: bool = false,
+    /// Latest updater status mirrored from the worker's status file.
+    update_state: str = "",
+    update_version: str = "",
+    update_path: str = "",
+    update_message: str = "",
 }
 
 /// Compact theme snapshot carried across chrome draw helpers.
@@ -291,6 +304,16 @@ priv fn ch_has_right_caption(m: BtWinModel) -> bool {
 /// Returns the top clearance reserved above modal sheets so they stay below Windows caption buttons.
 priv fn ch_overlay_top_pad(m: BtWinModel) -> f32 {
     if ch_has_right_caption(m) { BT_WIN_CAPTION_H_PT + BT_WIN_CAPTION_GAP_PT } else { 0.0 }
+}
+
+/// Height of the slim bottom status bar (hidden for Quick Terminal and tiny windows).
+priv const CH_STATUS_BAR_H_PT: f32 = 26.0
+
+priv fn bt_status_bar_height(m: BtWinModel) -> f32 {
+    if m.is_quick || !std.f32.is_finite(m.win_h) || m.win_h < 140.0 {
+        return 0.0
+    }
+    CH_STATUS_BAR_H_PT
 }
 
 /// Returns the logical height in points of the top titlebar / tab bar for `m`.
@@ -582,6 +605,7 @@ priv fn ch_settings_tab_label(tab: BtSettingsTab) -> str {
         .Terminal => "Terminal",
         .Behavior => "Behavior",
         .Keybindings => "Shortcuts",
+        .About => "About",
     }
 }
 
@@ -614,13 +638,13 @@ priv fn ch_bg(pal: ChPalette, a: f32) -> ui.Color {
 
 /// Signature crimson for carets, unread dots, active navigation icons, focus ticks, and progress.
 priv fn ch_accent(pal: ChPalette, a: f32) -> ui.Color {
-    ch_tone(pal, 0xF0525F, 0xC41E3A).with_alpha(a)
+    ch_tone(pal, 0xFF6B5E, 0xC92B26).with_alpha(a)
 }
 
 /// Velvety garnet for filled active controls (switches and slider tracks); clears 3:1 vs dark cards
 /// and 4.5:1 vs white.
 priv fn ch_accent_fill(pal: ChPalette) -> ui.Color {
-    ch_tone(pal, 0xCB4050, 0xC42B3E)
+    ch_tone(pal, 0xE8503F, 0xC92B26)
 }
 
 priv fn ch_white(a: f32) -> ui.Color {
@@ -1836,6 +1860,8 @@ priv fn ch_command_symbol(action: BtAction) -> str {
         .ToggleInspector => "sidebar.right",
         .ToggleFullscreen => "arrow.up.left.and.arrow.down.right",
         .CopyScrollback => "doc.on.clipboard",
+        .ToggleBroadcastInput => "antenna.radiowaves.left.and.right",
+        .CheckForUpdates => "arrow.triangle.2.circlepath",
         .FontIncrease => "textformat.size.larger",
         .FontDecrease => "textformat.size.smaller",
         .FontReset => "textformat.size",
@@ -2083,6 +2109,9 @@ priv fn ch_palette_footer(mut v: ui.View<BtMsg>, pal: ChPalette, count_label: st
         if card_w >= 400.0 {
             draw_palette_hint(mut v, "nav", pal, "↑↓", "Move")
             draw_palette_hint(mut v, "run", pal, "↵", "Run")
+        }
+        if card_w >= 480.0 {
+            draw_palette_hint(mut v, "esc", pal, "Esc", "Close")
         }
     }
 }
@@ -2584,7 +2613,7 @@ priv fn draw_theme_specimen_line(mut v: ui.View<BtMsg>, theme: ui.terminal.Theme
         }
         2 => {
             v.text("state", " M", yellow)
-            v.text("path", "apps/ghostty/chrome.blood", plain)
+            v.text("path", "apps/antyam/chrome.blood", plain)
         }
         3 => {
             v.text("state", "??", ch_text_style(mut v, ui.terminal.srgb_to_ui(theme.ansi[1], 1.0), 12.0, face))
@@ -2592,7 +2621,7 @@ priv fn draw_theme_specimen_line(mut v: ui.View<BtMsg>, theme: ui.terminal.Theme
         }
         4 => {
             v.text("prompt", "❯", green)
-            v.text("command", "blood test apps/ghostty", plain)
+            v.text("command", "blood test apps/antyam", plain)
         }
         5 => {
             v.text("passed", "96 passed", green)
@@ -3077,6 +3106,82 @@ priv fn bt_settings_keybindings(m: BtWinModel, pal: ChPalette, mut v: ui.View<Bt
     }
 }
 
+priv fn draw_about_kv(mut v: ui.View<BtMsg>, pal: ChPalette, key: str, value: str) {
+    v.row(std.text.concat("kv_", key), ui.Box {
+        min_h: 40.0, align: .Center, gap: 10.0, pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 0.0),
+    }) { mut v =>
+        v.text_box("k", key, .Fixed { pt: 96.0 }, .Hug, ch_text_style(mut v, ch_quiet(pal), 12.5, ui.FACE_REGULAR))
+        v.text_box("v", value, .Fill, .Hug, ch_text_style(mut v, ch_muted(pal), 12.0, ui.FACE_REGULAR))
+    }
+}
+
+priv fn bt_settings_about(m: BtWinModel, pal: ChPalette, width: f32, mut v: ui.View<BtMsg>) {
+    let status_text: str = if m.update_state.is_empty() {
+        "Automatic checks run in the background."
+    } else {
+        let st: UpStatus = UpStatus {
+            state: m.update_state.clone(), version: m.update_version.clone(),
+            path: m.update_path.clone(), url: "", message: m.update_message.clone(),
+        }
+        up_status_headline(st)
+    }
+    v.col("about", ui.Box.col(16.0)) { mut v =>
+        v.col("hero", ui.Box {
+            gap: 6.0, pad: ui.Insets.all(18.0),
+            style: v.style(ui.Style {
+                corners: .Squircle, radius: 14.0,
+                bg: .Some(tinted(pal, ch_panel(pal), 0.045, 0.02)),
+                border: .Some(ch_accent(pal, if pal.is_dark { 0.28 } else { 0.34 })),
+                border_w: HAIRLINE_PT,
+            }),
+        }) { mut v =>
+            v.row("hero_top", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                v.row("mark", ui.Box {
+                    w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 }, align: .Center, justify: .Center,
+                }) { mut v =>
+                    ch_dot(mut v, "dot", 8.0, ch_accent(pal, 1.0))
+                }
+                v.text("name", "Antyam", ch_text_style(mut v, ch_ink(pal), 22.0, ui.FACE_SEMIBOLD))
+                v.spacer("hero_push", .Fill, .Fixed { pt: 1.0 })
+                v.text("ver", "v${VERSION_TRIPLE}", ch_text_style(mut v, ch_accent(pal, 1.0), 12.0, ui.FACE_SEMIBOLD))
+            }
+            v.text("tagline", "A fast, premium terminal — written in Blood.", ch_text_style(mut v, ch_quiet(pal), 12.5, ui.FACE_REGULAR))
+            v.text_box("blurb", "Tabs, splits, Quick Terminal, Inspector and 1,340 themes — on Windows, Linux and macOS.",
+                .Fill, .Hug, ch_text_style(mut v, ch_muted(pal), 11.5, ui.FACE_REGULAR))
+        }
+        v.col("updates", ui.Box.col(6.0)) { mut v =>
+            ch_section_label(mut v, pal, "Updates")
+            v.col("update_rows", ch_group_box(mut v, pal)) { mut v =>
+                ch_settings_toggle(mut v, "auto_update", pal, "Install updates automatically", m.cfg.auto_update, .ToggleAutoUpdate)
+                ch_inset_divider(mut v, "upd_div", pal)
+                v.row("status_row", ui.Box {
+                    min_h: 44.0, gap: 10.0, align: .Center, pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 8.0),
+                }) { mut v =>
+                    v.col("status_copy", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        v.text_box("status", status_text, .Fill, .Hug, ch_text_style(mut v, ch_ink(pal), 13.0, ui.FACE_REGULAR))
+                        v.text_box("sub", "Updates come from GitHub Releases (Nikhiluuuuuuuuu/antyam).",
+                            .Fill, .Hug, ch_text_style(mut v, ch_muted(pal), 11.0, ui.FACE_REGULAR))
+                    }
+                    draw_small_button(mut v, pal, "Check Now", "Check for updates", .CheckForUpdates)
+                    if m.update_state == "ready" && !m.update_version.is_empty() {
+                        draw_small_button(mut v, pal, "Install & Restart", "Install update and restart", .InstallUpdate)
+                    }
+                }
+            }
+        }
+        v.col("build", ui.Box.col(6.0)) { mut v =>
+            ch_section_label(mut v, pal, "Build")
+            v.col("build_rows", ch_group_box(mut v, pal)) { mut v =>
+                draw_about_kv(mut v, pal, "Version", VERSION_TRIPLE.clone())
+                ch_inset_divider(mut v, "build_div1", pal)
+                draw_about_kv(mut v, pal, "UI stack", "Blood pkg/ui · pkg/vt · pkg/pty")
+                ch_inset_divider(mut v, "build_div2", pal)
+                draw_about_kv(mut v, pal, "License", "MIT · derived from Anomaly Blood Terminal")
+            }
+        }
+    }
+}
+
 priv fn ch_nav_symbol(tab: BtSettingsTab) -> str {
     match tab {
         .Appearance => "circle.lefthalf.filled",
@@ -3084,6 +3189,7 @@ priv fn ch_nav_symbol(tab: BtSettingsTab) -> str {
         .Terminal => "terminal",
         .Behavior => "slider.horizontal.3",
         .Keybindings => "keyboard",
+        .About => "info.circle.fill",
     }
 }
 
@@ -3316,6 +3422,7 @@ priv fn ch_settings_body(
                 .Terminal => bt_settings_terminal(m, pal, width, mut v),
                 .Behavior => bt_settings_behavior(m, pal, width, mut v),
                 .Keybindings => bt_settings_keybindings(m, pal, mut v),
+                .About => bt_settings_about(m, pal, width, mut v),
             }
         }
         draw_scroll_fade(mut v, surface)
@@ -3461,7 +3568,7 @@ priv fn confirm_heading(kind: BtConfirmKind) -> str {
         .ClosePane(_) => "Close pane?",
         .CloseTab(_) => "Close tab?",
         .CloseWindow => "Close window?",
-        .QuitApp => "Quit Ghostty Blood?",
+        .QuitApp => "Quit Antyam?",
         .ImportGhostty => "Replace existing config?",
         .ClipboardWrite => "Allow clipboard write?",
     }
@@ -3534,7 +3641,7 @@ priv fn bt_draw_confirm(
 priv fn bt_inspector_snapshot(m: BtWinModel) -> Option<BtInspSnapshot> {
     let .Some(pid) = ly_active_pane(m.ws) else { return .None }
     let .Some(pi) = bt_find_pane_idx(m.panes.view_of(), pid) else { return .None }
-    let theme_name: str = if m.cfg.theme.trim().len() > 0u64 { m.cfg.theme.trim().clone() } else { "Blood Dark" }
+    let theme_name: str = if m.cfg.theme.trim().len() > 0u64 { m.cfg.theme.trim().clone() } else { "Antyam Dark" }
     .Some(bt_inspect_capture(
         m.panes[pi].state.term,
         m.theme,
@@ -3547,6 +3654,107 @@ priv fn bt_inspector_snapshot(m: BtWinModel) -> Option<BtInspSnapshot> {
     ))
 }
 
+priv fn ch_status_fill(pal: ChPalette) -> ui.Color {
+    tinted(pal, ch_bg(pal, 1.0), 0.028, 0.018)
+}
+
+/// Compact pill chip for the bottom status bar.
+priv fn draw_status_chip(
+    mut v: ui.View<BtMsg>,
+    pal: ChPalette,
+    key: str,
+    label: str,
+    spoken: str,
+    msg: BtMsg,
+    accent: bool,
+) {
+    let base: ui.Color = if accent { ch_accent(pal, if pal.is_dark { 0.16 } else { 0.14 }) } else { tinted(pal, ch_bg(pal, 1.0), 0.075, 0.045) }
+    let ink: ui.Color = if accent { if pal.is_dark { ch_accent(pal, 1.0) } else { ch_tone(pal, 0xFF6B5E, 0xC92B26) } } else { ch_quiet(pal) }
+    v.row(key, ui.Box {
+        h: .Fixed { pt: 19.0 }, gap: 5.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0),
+        style: v.style(ui.Style {
+            corners: .Capsule,
+            border: .Some(if accent { ch_accent(pal, 0.42) } else { rim_color(pal, 0.03, 0.10) }),
+            border_w: HAIRLINE_PT,
+            ..press_fills(pal, base, .Idle)
+        }),
+    }) { mut v =>
+        v.on_click(msg)
+        v.describe_label(spoken)
+        v.text("label", label, v.style(ui.Style {
+            color: .Some(ink), hover_color: .Some(ch_ink(pal)), inherit_hover: true,
+            font: ui.Font.sized(10.5, ui.FACE_MEDIUM), text_trim: .Cap,
+        }))
+    }
+}
+
+priv fn bt_status_update_label(m: BtWinModel) -> (str, bool) {
+    let st: str = m.update_state
+    if st == "checking" { return ("Checking…", false) }
+    if st == "downloading" {
+        if m.update_version.is_empty() { return ("Downloading…", true) }
+        return (std.text.concat("Downloading ", m.update_version), true)
+    }
+    if st == "ready" {
+        if m.update_version.is_empty() { return ("Update ready", true) }
+        return (std.text.concat("Update ", m.update_version), true)
+    }
+    if st == "error" { return ("Update check failed", false) }
+    if st == "up_to_date" { return ("Up to date", false) }
+    (std.text.concat("v", VERSION_TRIPLE), false)
+}
+
+/// Bottom status strip: brand mark, active cwd, broadcast/update/theme chips.
+priv fn bt_draw_status_bar(m: BtWinModel, pal: ChPalette, h: f32, mut v: ui.View<BtMsg>) {
+    let status_bg: Option<ui.Color> = if pal.translucent { .None } else { .Some(ch_status_fill(pal)) }
+    v.col("bt_status_wrap", ui.Box {
+        w: .Fill, h: .Fixed { pt: h },
+        style: v.style(ui.Style { bg: status_bg }),
+    }) { mut v =>
+        ch_hairline_h(mut v, "top_line", pal, 0.12)
+        v.row("bt_status", ui.Box {
+            w: .Fill, h: .Fill, align: .Center, gap: 8.0,
+            pad: ui.Insets { left: 12.0, top: 0.0, right: 8.0, bottom: 0.0 },
+        }) { mut v =>
+            v.row("brand", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.row("mark", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, align: .Center, justify: .Center }) { mut v =>
+                    ch_dot(mut v, "dot", 6.0, ch_accent(pal, 1.0))
+                }
+                v.text("name", "Antyam", ch_text_style(mut v, if pal.focused { ch_ink(pal) } else { ch_quiet(pal) }, 11.0, ui.FACE_SEMIBOLD))
+            }
+            let cwd_raw: str = if ly_active_pane(m.ws) is .Some(pid) {
+                if bt_find_pane_idx(m.panes.view_of(), pid) is .Some(pi) {
+                    ch_sanitize_title(m.panes[pi].cwd)
+                } else { "" }
+            } else { "" }
+            if !cwd_raw.is_empty() {
+                v.text("sep", "·", ch_text_style(mut v, ch_muted(pal), 11.0, ui.FACE_REGULAR))
+                v.text_box("cwd", ch_truncate_utf8(cwd_raw, 52u64), .Fill, .Hug, ch_text_style(mut v, ch_quiet(pal), 11.0, ui.FACE_REGULAR))
+            } else {
+                v.spacer("cwd_push", .Fill, .Fixed { pt: 1.0 })
+            }
+            if m.broadcast_input {
+                draw_status_chip(mut v, pal, "chip_broadcast", "● Broadcast input", "Broadcast input on — click to turn off", .ToggleBroadcast, true)
+            }
+            if m.update_state == "ready" && !m.update_version.is_empty() {
+                let u = std.text.concat("Update ", std.text.concat(m.update_version, " · Restart"))
+                draw_status_chip(mut v, pal, "chip_install", u, "Install update and restart", .InstallUpdate, true)
+            }
+            let (ulabel, uaccent): (str, bool) = bt_status_update_label(m)
+            let uspoken: str = if m.update_state == "ready" { "Install update" } else { "Check for updates" }
+            let umsg: BtMsg = if m.update_state == "ready" { .InstallUpdate } else { .CheckForUpdates }
+            draw_status_chip(mut v, pal, "chip_update", ulabel, uspoken, umsg, uaccent)
+            let theme_label: str = match current_theme_index(m) {
+                .Some(idx) => BT_THEME_NAMES[idx].clone(),
+                .None => "Custom".clone(),
+            }
+            if !m.is_quick {
+                draw_status_chip(mut v, pal, "chip_theme", theme_label, "Browse themes", .BrowseThemes, false)
+            }
+        }
+    }
+}
+
 /// Renders the complete window tree: root background, chrome bar, split panes, bell flash,
 /// non-blocking toast/config pills, the Terminal Inspector drawer, and any active modal overlay.
 priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
@@ -3557,8 +3765,9 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
         translucent: bt_effective_bg_alpha(m.cfg) < 1.0,
     }
     let bar_h: f32 = bt_chrome_bar_height(m)
+    let status_h: f32 = bt_status_bar_height(m)
     let avail_w: f32 = if std.f32.is_finite(m.win_w) && m.win_w > 0.0 { m.win_w } else { 0.0 }
-    let avail_h: f32 = if std.f32.is_finite(m.win_h) && m.win_h > bar_h { m.win_h - bar_h } else { 0.0 }
+    let avail_h: f32 = if std.f32.is_finite(m.win_h) && m.win_h > bar_h + status_h { m.win_h - bar_h - status_h } else { 0.0 }
     // Translucent regions paint their own ground. Filling the root too would double its opacity.
     let root_background: Option<ui.Color> = if pal.translucent { .None } else { .Some(ch_bg(pal, 1.0)) }
     v.stack("bt_root", ui.Box { style: v.style(ui.Style { bg: root_background, clip_children: true }), w: .Fill, h: .Fill }) { mut v =>
@@ -3583,6 +3792,9 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
                     })
                     v.decorative()
                 }
+            }
+            if status_h > 0.0 {
+                bt_draw_status_bar(m, pal, status_h, mut v)
             }
         }
         bt_draw_toasts(m, pal, bar_h, mut v)

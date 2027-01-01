@@ -1,7 +1,7 @@
 /// Pure canonical TOML configuration parser, comment-preserving edit helper, Ghostty importer,
-/// keybind text unescaper, and canonical TOML renderer for `ghostty` (`namespace ghostty`).
+/// keybind text unescaper, and canonical TOML renderer for `ghostty` (`namespace antyam`).
 /// Kept free of I/O and `WindowHost` so `config_tests.blood` runs without host service layers.
-namespace ghostty
+namespace antyam
 
 priv const CFG_MAX_FONT_FEATURES: u64 = 16u64
 priv const CFG_MAX_SCROLLBACK_LINES: u64 = 10_000_000u64
@@ -63,7 +63,7 @@ priv struct BtKeybind {
 
 @derive(Eq, Show)
 priv struct BtConfig {
-    priv theme: str = "Blood Dark",
+    priv theme: str = "Antyam Dark",
     priv font_family: str = "",
     priv font_size: f32 = 13.0,
     priv line_height: f32 = 1.0,
@@ -86,6 +86,7 @@ priv struct BtConfig {
     priv quick_terminal_hotkey: str = "",
     priv quick_terminal_position: BtQuickPos = .Top,
     priv quick_terminal_size: f32 = 0.5,
+    priv auto_update: bool = true,
     priv keys: Vec<BtKeybind> = [],
 }
 
@@ -316,6 +317,9 @@ priv fn cfg_apply_toml_entry(mut cfg: BtConfig, mut warnings: Vec<str>, key: str
         },
         "quick_terminal_size" => if cfg_parse_toml_f32(val, key, 0.1, 1.0, mut warnings) is .Some(v) {
             cfg.quick_terminal_size = v
+        },
+        "auto_update" => if cfg_parse_toml_bool(val, key, mut warnings) is .Some(v) {
+            cfg.auto_update = v
         },
         "keys" => match val {
             .Table(key_entries) => {
@@ -940,6 +944,7 @@ priv fn cfg_render_toml_filtered(cfg: BtConfig, include_defaults: bool, defaults
         quick_terminal_hotkey,
         quick_terminal_position,
         quick_terminal_size,
+        auto_update,
         keys,
     } = cfg
     let BtConfig {
@@ -966,6 +971,7 @@ priv fn cfg_render_toml_filtered(cfg: BtConfig, include_defaults: bool, defaults
         quick_terminal_hotkey: d_quick_terminal_hotkey,
         quick_terminal_position: d_quick_terminal_position,
         quick_terminal_size: d_quick_terminal_size,
+        auto_update: d_auto_update,
         keys: d_keys,
     } = defaults
     let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(if include_defaults { 512u64 } else { 128u64 })
@@ -1042,6 +1048,9 @@ priv fn cfg_render_toml_filtered(cfg: BtConfig, include_defaults: bool, defaults
     }
     if include_defaults || !cfg_f32_eq(quick_terminal_size, d_quick_terminal_size) {
         cfg_push_kv_f32(mut out, "quick_terminal_size", quick_terminal_size)
+    }
+    if include_defaults || auto_update != d_auto_update {
+        cfg_push_kv_bool(mut out, "auto_update", auto_update)
     }
     if include_defaults {
         if keys.len() > 0u64 {

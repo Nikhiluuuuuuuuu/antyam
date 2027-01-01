@@ -1,7 +1,7 @@
 /// Unit tests for `keymap.blood`: chord parsing, action parsing, default keymaps and overrides,
 /// host-key normalization, event matching with repeat gating, macOS hotkey mapping, and palette
 /// generation/filtering.
-namespace ghostty
+namespace antyam
 
 priv const KMT_MOD_PRIMARY: u32 = 1u32
 priv const KMT_MOD_SHIFT: u32 = 2u32
@@ -298,8 +298,8 @@ test "km_to_windows_hotkey converts Win32 virtual key codes and maps Ctrl/Win to
 test "km_palette_entries_for includes all built-in themes and km_filter_palette matches multi-token queries" {
     let mac_entries = km_palette_entries_for(.MacOs, km_default(.MacOs))
     let other_entries = km_palette_entries_for(.Other, km_default(.Other))
-    assert mac_entries.len() == 40 + BT_THEME_NAMES.len()
-    assert other_entries.len() == 40 + BT_THEME_NAMES.len()
+    assert mac_entries.len() == 42 + BT_THEME_NAMES.len()
+    assert other_entries.len() == 42 + BT_THEME_NAMES.len()
     assert mac_entries[0u64].shortcut == "⌘T"
     assert other_entries[0u64].shortcut == "Ctrl+Shift+T"
 
@@ -650,6 +650,10 @@ test "new theme, inspector, and fullscreen actions parse from names and aliases"
     assert bt_action_name(BtAction.ToggleFullscreen) == .Some("toggle_fullscreen")
     assert kmt_parse_action("copy_scrollback") == .Some(BtAction.CopyScrollback)
     assert bt_action_name(BtAction.CopyScrollback) == .Some("copy_scrollback")
+    assert kmt_parse_action("toggle_broadcast_input") == .Some(BtAction.ToggleBroadcastInput)
+    assert kmt_parse_action("check_for_updates") == .Some(BtAction.CheckForUpdates)
+    assert bt_action_name(BtAction.ToggleBroadcastInput) == .Some("toggle_broadcast_input")
+    assert bt_action_name(BtAction.CheckForUpdates) == .Some("check_for_updates")
     let other = km_default(.Other)
     assert km_match_event(other, kmt_key_ev(0u32, ui.engine.HOST_KEY_F11), .Other) == .Some(.ToggleFullscreen)
     assert km_match_event(other, kmt_key_ev(KMT_MOD_PRIMARY | KMT_MOD_SHIFT, 'i'), .Other) == .Some(.ToggleInspector)

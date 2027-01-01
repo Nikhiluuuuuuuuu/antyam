@@ -1,6 +1,6 @@
 # Compatibility
 
-Ghostty Blood aims to be a drop-in daily terminal: Ghostty-compatible config and CLI,
+Antyam aims to be a drop-in daily terminal: Ghostty-compatible config and CLI,
 Ghostty's bundled theme set, full VT processing, and shell integration for the common
 interactive shells. This page records what is verified today and what is not.
 
@@ -8,9 +8,9 @@ interactive shells. This page records what is verified today and what is not.
 
 | Platform | Build path | Status |
 |---|---|---|
-| Windows 10/11 (x64) | `scripts/build-windows.sh` (cross-build) or native `blood build --release`; GUI subsystem, D3D12 + DirectWrite, ConPTY | PE verified (headers, subsystem, imports, icon, version resource); native CI build + 173 tests pass on `windows-latest`; not launched interactively here |
-| Linux (x64 / arm64) | `scripts/verify.sh`, `scripts/package-linux.sh` | Built, tested (173 tests), screenshotted headlessly on aarch64; x86-64 build + tests pass in CI |
-| macOS (Apple Silicon) | `scripts/build-macos.sh`, `packaging/macos/install.sh` | Built, tested and bundled as `.app` by CI on `macos-latest`; not launched here |
+| Windows 10/11 (x64) | `scripts/build-windows.sh` (cross-build) or native `blood build --release`; GUI subsystem, D3D12 + DirectWrite, ConPTY | PE verified; native CI build + 181 tests pass on `windows-latest`; installers built with NSIS/wixl; not launched interactively here |
+| Linux (x64 / arm64) | `scripts/verify.sh`, `scripts/package-linux.sh`, `packaging/linux/build-deb.sh` | Built, tested (181 tests), screenshotted headlessly on aarch64; x86-64 build, tests and .deb pass in CI |
+| macOS (Apple Silicon) | `scripts/build-macos.sh`, `packaging/macos/install.sh` | Built, tested and packaged as `.app`/`.pkg`/`.dmg` by CI on `macos-latest`; not launched here |
 
 The GUI layer is Blood's own `pkg/ui` stack, which ships native backends for all three
 platforms (Wayland/X11 + wgpu, AppKit + Metal, Win32 + D3D12).
@@ -32,7 +32,7 @@ platforms (Wayland/X11 + wgpu, AppKit + Metal, Win32 + D3D12).
 
 Legend: yes = implemented here; partial = subset or config-gated; no = not implemented.
 
-| Feature | Ghostty Blood | Ghostty | Windows Terminal | kitty | Alacritty | WezTerm | iTerm2 |
+| Feature | Antyam | Ghostty | Windows Terminal | kitty | Alacritty | WezTerm | iTerm2 |
 |---|---|---|---|---|---|---|---|
 | Tabs | yes | yes | yes | yes | no | yes | yes |
 | Split panes | yes | yes | yes | yes | no | yes | yes |
@@ -52,12 +52,14 @@ Legend: yes = implemented here; partial = subset or config-gated; no = not imple
 | Font ligatures / OpenType features | yes | yes | yes | yes | no | yes | yes |
 | Tab drag reordering | no (keybind/actions only) | yes (macOS) | yes | yes | no | yes | yes |
 | Sessions / saved profiles | no | no | yes | yes (sessions) | no | yes (mux) | yes (profiles) |
-| Broadcast input to panes | no | no | yes | yes | no | yes | yes |
+| Broadcast input to panes | yes | no | yes | yes | no | yes | yes |
 | Background image | no | yes (macOS) | yes | yes | no | yes | yes |
 | Sixel graphics | partial (parser) | yes | no | yes | no | yes | yes |
 | Terminal Inspector | yes | yes | no | no | no | no | no |
 | Accessibility / UIA | yes | partial | yes | partial | no | partial | partial |
+| Auto-update (check/download/install) | yes | yes (macOS) | store | no | no | no | sparkle |
 | Serial / SSH built-in | no | no | no | no | no | no | no |
 
 "All competitors' features" is not literally achievable in one release; the table above is the
-honest inventory. Missing rows are tracked as roadmap items in the README.
+honest inventory. Missing rows are tracked as roadmap items in the README. See [RESEARCH.md](RESEARCH.md)
+for the 2026 survey and sources behind this release.

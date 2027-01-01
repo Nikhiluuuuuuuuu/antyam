@@ -1,17 +1,17 @@
-/// Ghostty Blood — a Ghostty-compatible terminal host for Windows, Linux and macOS, written in
+/// Antyam — a Ghostty-compatible terminal host for Windows, Linux and macOS, written in
 /// Blood and built on Blood's `ui.terminal`, `vt`, `pty` and `ui` packages. Host derived from
 /// Blood's MIT-licensed `apps/bterm` (see NOTICE.md); not affiliated with or endorsed by the
 /// Ghostty project.
 Package {
-    name: "ghostty"
+    name: "antyam"
     version: "0.1.0"
-    entry: "ghostty.main"
+    entry: "antyam.main"
     windows: Windows {
-        icon: "assets/ghostty.ico"
-        product: "Ghostty Blood"
+        icon: "assets/antyam.ico"
+        product: "Antyam"
         description: "Ghostty-compatible terminal (Blood)"
-        company: "Ghostty Blood contributors"
-        copyright: "Copyright (c) 2026 Ghostty Blood contributors; derived from Anomaly Blood Terminal (MIT)"
+        company: "Antyam contributors"
+        copyright: "Copyright (c) 2026 Antyam contributors; derived from Anomaly Blood Terminal (MIT)"
     }
     deps: [
         Dep { name: "ui.terminal", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true },

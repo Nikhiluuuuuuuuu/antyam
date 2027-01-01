@@ -1,7 +1,7 @@
 /// Filesystem persistence, atomic writes, change-polling reload, and Ghostty config discovery
-/// for `ghostty` (`namespace ghostty`). Kept separate from `config.blood` so pure parsing and
+/// for `ghostty` (`namespace antyam`). Kept separate from `config.blood` so pure parsing and
 /// rendering stay free of `std.sys.Fs` and `std.sys.Env`.
-namespace ghostty
+namespace antyam
 
 priv const CIO_MAX_CONFIG_BYTES: u64 = 1_048_576u64
 priv const CIO_ERR_EXISTS: str = "config_exists"
@@ -198,15 +198,15 @@ priv fn cfg_clone(cfg: BtConfig) -> BtConfig {
 /// then `HOME`.
 priv fn cio_default_config_path() -> Option<str> needs { std.sys.Env } {
     if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(xdg) {
-        return .Some(cio_join_rel(xdg, "ghostty/config.toml", '/'))
+        return .Some(cio_join_rel(xdg, "antyam/config.toml", '/'))
     }
     if std.os.target() is .Windows {
         if std.sys.Env.var_non_empty("APPDATA") is .Some(appdata) {
-            return .Some(cio_join_rel(appdata, "ghostty\\config.toml", '\\'))
+            return .Some(cio_join_rel(appdata, "antyam\\config.toml", '\\'))
         }
     }
     if std.sys.Env.var_non_empty("HOME") is .Some(home) {
-        return .Some(cio_join_rel(home, ".config/ghostty/config.toml", '/'))
+        return .Some(cio_join_rel(home, ".config/antyam/config.toml", '/'))
     }
     .None
 }

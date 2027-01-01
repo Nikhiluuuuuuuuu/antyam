@@ -1,5 +1,5 @@
 #!/bin/sh
-# Full local verification: type-check, 173-test suite, CLI conformance, release build,
+# Full local verification: type-check, 181-test suite, CLI conformance, release build,
 # headless screenshots (renderer demo + real PTY command), and optional Windows artifact check.
 set -eu
 
@@ -18,16 +18,16 @@ blood test
 
 echo "== release build (host) =="
 mkdir -p dist/screenshots
-blood build --release ghostty.main -o dist/ghostty-linux
-GHOSTTY_BIN="$ROOT/dist/ghostty-linux" scripts/conformance.sh
+blood build --release --opt s --lto thin antyam.main -o dist/antyam-linux
+ANTYAM_BIN="$ROOT/dist/antyam-linux" scripts/conformance.sh
 
 echo "== headless screenshots =="
-BIN="$ROOT/dist/ghostty-linux"
-for mode in terminal settings palette splits inspector; do
+BIN="$ROOT/dist/antyam-linux"
+for mode in terminal settings about palette splits inspector; do
   "$BIN" --demo --headless-mode "$mode" --screenshot "dist/screenshots/demo-$mode.png" >/dev/null 2>&1 || \
     echo "warn: screenshot $mode failed (needs a wgpu/Vulkan adapter)" >&2
 done
-"$BIN" --cmd "printf 'Ghostty Blood PTY check\\n'; printf '  shell: %s\\n' \"\$0\"" \
+"$BIN" --cmd "printf 'Antyam PTY check\\n'; printf '  shell: %s\\n' \"\$0\"" \
   --cols 72 --rows 12 --screenshot dist/screenshots/pty-check.png >/dev/null 2>&1 || \
   echo "warn: PTY screenshot failed" >&2
 printf 'theme = "Kanagawabones"\n' > dist/screenshots/ghostty-theme.toml
@@ -38,10 +38,10 @@ ls -l dist/screenshots 2>/dev/null || true
 
 OBJDUMP=$(command -v llvm-objdump || command -v llvm-objdump-21 || true)
 if [ -z "$OBJDUMP" ] && [ -x /usr/lib/llvm-21/bin/llvm-objdump ]; then OBJDUMP=/usr/lib/llvm-21/bin/llvm-objdump; fi
-if [ -f dist/ghostty-windows-x64.exe ] && [ -n "$OBJDUMP" ]; then
+if [ -f dist/antyam-windows-x64.exe ] && [ -n "$OBJDUMP" ]; then
   echo "== Windows PE =="
-  "$OBJDUMP" -f dist/ghostty-windows-x64.exe | sed -n '1,4p'
-  "$OBJDUMP" -p dist/ghostty-windows-x64.exe | grep -E "Subsystem|DLL Name" | head -16 || true
+  "$OBJDUMP" -f dist/antyam-windows-x64.exe | sed -n '1,4p'
+  "$OBJDUMP" -p dist/antyam-windows-x64.exe | grep -E "Subsystem|DLL Name" | head -16 || true
 fi
 
 echo "verify: ok"

@@ -1,5 +1,5 @@
 /// Confirmation-dialog routing, native `EV_ALERT` handling, and fallback rendering tests.
-namespace ghostty
+namespace antyam
 
 test "confirm_alert_for shares copy with chrome and suppresses in-window card for native sheets" {
     let close_tab = confirm_alert_for(.CloseTab(1u64), 1u64, " shell\u{001B} ")
@@ -12,7 +12,7 @@ test "confirm_alert_for shares copy with chrome and suppresses in-window card fo
     assert !close_tab.replace
 
     let quit = confirm_alert_for(.QuitApp, 2u64, "")
-    assert quit.title == "Quit Ghostty Blood?"
+    assert quit.title == "Quit Antyam?"
     assert quit.confirm == "Quit"
     assert quit.action == .Default
 

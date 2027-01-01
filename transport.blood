@@ -1,6 +1,6 @@
 /// PTY and remote WebSocket transport lifecycle, shell-integration staging, and OSC 7/9;9
-/// working-directory decoding for `ghostty` (`namespace ghostty`).
-namespace ghostty
+/// working-directory decoding for `ghostty` (`namespace antyam`).
+namespace antyam
 
 priv enum DmPollOutcome {
     Running,
@@ -815,7 +815,7 @@ priv fn dm_open_transport_in(
                 .Ok(local) => .Ok(move local),
                 .Err(err) => {
                     if defaulted_cwd && (err.kind is (.Denied | .NotPermitted | .NotFound | .NotDir)) {
-                        std.Log.log(.Warn, "ghostty", "failed to enter HOME; retrying in inherited cwd", [.Str("error", std.text.show(err))])
+                        std.Log.log(.Warn, "antyam", "failed to enter HOME; retrying in inherited cwd", [.Str("error", std.text.show(err))])
                         try {
                             ui.terminal.LocalSession.spawn_with_env(
                                 shell_cmd.program,

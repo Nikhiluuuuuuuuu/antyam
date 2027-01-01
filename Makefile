@@ -1,4 +1,4 @@
-# Ghostty Blood — build, test, package and install helpers.
+# Antyam — build, test, package and install helpers.
 # Host builds use the Blood toolchain (v0.0.30) and the native UI stack.
 
 BLOOD ?= blood
@@ -20,7 +20,7 @@ build: build-linux
 
 build-linux:
 	mkdir -p dist
-	BLOOD_CC="$(BLOOD_CC)" $(BLOOD) build --release ghostty.main -o dist/ghostty-linux
+	BLOOD_CC="$(BLOOD_CC)" $(BLOOD) build --release --opt s --lto thin antyam.main -o dist/antyam-linux
 
 build-windows:
 	scripts/build-windows.sh
@@ -33,6 +33,7 @@ package-linux: build-linux
 
 package-windows:
 	scripts/build-windows.sh
+	packaging/windows/build-installers.sh
 
 package-macos:
 	scripts/build-macos.sh
@@ -44,4 +45,4 @@ install-uninstall:
 	packaging/linux/install.sh --uninstall
 
 clean:
-	rm -rf dist/Ghostty-Blood-linux-* dist/ghostty-linux dist/ghostty-macos "dist/Ghostty Blood.app" dist/Ghostty-Blood-macOS.zip
+	rm -rf dist/Antyam-linux-* dist/antyam-linux dist/antyam-macos "dist/Antyam.app" dist/Antyam-macOS.zip

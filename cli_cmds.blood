@@ -1,7 +1,7 @@
 /// Pure Ghostty-style CLI info command parser and formatters (`+list-themes`, `+list-keybinds`,
-/// `+list-actions`, `+list-colors`, `+show-config`, `+version`) for `ghostty` (`namespace ghostty`).
+/// `+list-actions`, `+list-colors`, `+show-config`, `+version`) for `ghostty` (`namespace antyam`).
 /// Kept free of I/O and `WindowHost` so `cli_cmds_tests.blood` runs without host service layers.
-namespace ghostty
+namespace antyam
 
 /// Supported Ghostty-style `+` informational CLI subcommands.
 @derive(Copy, Eq, Show)
@@ -35,7 +35,7 @@ priv fn bt_parse_cli_cmd(arg: str) -> Option<BtCliCmd> {
 
 /// Returns the formatted single-line `+version` banner.
 priv fn bt_fmt_cli_version() -> str {
-    "Ghostty Blood ${VERSION_TRIPLE}\n"
+    "Antyam ${VERSION_TRIPLE}\n"
 }
 
 /// Formats built-in themes from `BT_THEME_NAMES` / `BT_THEME_IS_DARK`, optionally filtered by
@@ -244,6 +244,8 @@ priv fn bt_action_name(action: BtAction) -> Option<str> {
         .ToggleInspector => BtAction.ToggleInspector,
         .ToggleFullscreen => BtAction.ToggleFullscreen,
         .CopyScrollback => BtAction.CopyScrollback,
+        .ToggleBroadcastInput => BtAction.ToggleBroadcastInput,
+        .CheckForUpdates => BtAction.CheckForUpdates,
         .SendText(_) => BtAction.SendText(0u64),
     }
     match cli_lookup_action_idx(canonical) {

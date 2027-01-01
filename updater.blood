@@ -1,0 +1,195 @@
+/// Pure helpers for Antyam's GitHub-release updater: semver comparison, release JSON parsing,
+/// asset selection per platform, and the status document exchanged between the update worker and
+/// the running app. No I/O or host services live here so tests run without a network.
+namespace antyam
+
+@derive(std.Json)
+priv struct UpAsset {
+    name: str = "",
+    browser_download_url: str = "",
+    size: u64 = 0u64,
+}
+
+@derive(std.Json)
+priv struct UpRelease {
+    tag_name: str = "",
+    html_url: str = "",
+    body: str = "",
+    assets: Vec<UpAsset> = Vec.new<UpAsset>(),
+}
+
+/// Status document written by `antyam --update-worker` and polled by the GUI.
+@derive(std.Json)
+priv struct UpStatus {
+    state: str = "",
+    version: str = "",
+    path: str = "",
+    url: str = "",
+    message: str = "",
+}
+
+@derive(std.Json)
+priv struct UpVersion {
+    major: u64 = 0u64,
+    minor: u64 = 0u64,
+    patch: u64 = 0u64,
+}
+
+/// Strips a leading `v` / `V` from a release tag.
+priv fn up_trim_tag(tag: str) -> str {
+    let t: str = tag.trim()
+    if t.len() > 0u64 && (t.byte(0u64) == 'v' || t.byte(0u64) == 'V') {
+        return t[1u64..t.len()].clone()
+    }
+    t.clone()
+}
+
+/// Parses `major.minor.patch` (ignoring `-rc1`, `+build` suffixes). Missing or malformed parts
+/// become 0 so a bad tag never looks newer than a real release.
+priv fn up_parse_version(raw: str) -> UpVersion {
+    let s: str = up_trim_tag(raw)
+    // Cut at the first '-' or '+'.
+    let core_end: u64 = s.len()
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b: u8 = s.byte(i)
+        if b == '-' || b == '+' {
+            break
+        }
+        i += 1u64
+    }
+    let core: str = s[0u64..i].clone()
+    let parts: Vec<str> = core.split(".")
+    let nums: [u64; 3] = [0u64, 0u64, 0u64]
+    let k: u64 = 0u64
+    while k < 3u64 && k < parts.len() {
+        nums[k] = up_parse_u64(parts[k])
+        k += 1u64
+    }
+    UpVersion { major: nums[0u64], minor: nums[1u64], patch: nums[2u64] }
+}
+
+priv fn up_parse_u64(s: str) -> u64 {
+    let t: str = s.trim()
+    if t.is_empty() {
+        return 0u64
+    }
+    let out: u64 = 0u64
+    let i: u64 = 0u64
+    while i < t.len() {
+        let b: u8 = t.byte(i)
+        if b < '0' || b > '9' {
+            return 0u64
+        }
+        out = out * 10u64 + (b - '0').to_u64()
+        i += 1u64
+    }
+    out
+}
+
+/// True when semantic version `a` is strictly greater than `b`.
+priv fn up_version_gt(a: str, b: str) -> bool {
+    let va: UpVersion = up_parse_version(a)
+    let vb: UpVersion = up_parse_version(b)
+    if va.major != vb.major { return va.major > vb.major }
+    if va.minor != vb.minor { return va.minor > vb.minor }
+    va.patch > vb.patch
+}
+
+/// Parses a GitHub "latest release" JSON document, returning `.None` on malformed input.
+priv fn up_parse_release(text: str) -> Option<UpRelease> {
+    try {
+        let r: UpRelease = std.json.decode<UpRelease>(text)?
+        .Some(r)
+    } catch {
+        _ => .None
+    }
+}
+
+/// Candidate raw-binary asset names for the current platform, preferred first.
+priv fn up_asset_candidates() -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let os: std.os.Os = std.os.target()
+    let cpu: std.os.CpuArch = std.os.host_cpu()
+    if os is .Windows {
+        if cpu is .Aarch64 {
+            out.push("Antyam-windows-arm64.exe")
+        }
+        out.push("Antyam-windows-x64.exe")
+    } else if os is .Linux {
+        if cpu is .Aarch64 {
+            out.push("Antyam-linux-aarch64")
+        } else {
+            out.push("Antyam-linux-x86_64")
+        }
+    } else if os is .MacOs {
+        out.push("Antyam-macos-arm64")
+    }
+    out
+}
+
+/// Finds the first asset matching one of `names`.
+priv fn up_find_asset(rel: UpRelease, names: [str]) -> Option<UpAsset> {
+    let n: u64 = 0u64
+    while n < names.len() {
+        let i: u64 = 0u64
+        while i < rel.assets.len() {
+            if rel.assets[i].name.eq_ignore_ascii_case(names[n]) {
+                let a: UpAsset = rel.assets[i]
+                return .Some(UpAsset {
+                    name: a.name.clone(),
+                    browser_download_url: a.browser_download_url.clone(),
+                    size: a.size,
+                })
+            }
+            i += 1u64
+        }
+        n += 1u64
+    }
+    .None
+}
+
+/// Picks the updater asset for this platform from `rel`, if present.
+priv fn up_pick_asset(rel: UpRelease) -> Option<UpAsset> {
+    up_find_asset(rel, up_asset_candidates().view_of())
+}
+
+/// Returns true when `rel` announces a release newer than `current_version`.
+priv fn up_release_is_newer(rel: UpRelease, current_version: str) -> bool {
+    up_version_gt(rel.tag_name, current_version)
+}
+
+/// Encodes a status document for the GUI poller.
+priv fn up_status_encode(st: UpStatus) -> str {
+    std.json.encode(st)
+}
+
+/// Decodes a status document; `.None` for partial/foreign files.
+priv fn up_status_decode(text: str) -> Option<UpStatus> {
+    try {
+        let st: UpStatus = std.json.decode<UpStatus>(text)?
+        if st.state.is_empty() { return .None }
+        .Some(st)
+    } catch {
+        _ => .None
+    }
+}
+
+/// Human status line for toast/About UI.
+priv fn up_status_headline(st: UpStatus) -> str {
+    if st.state == "checking" { return "Checking for updates…" }
+    if st.state == "downloading" {
+        if st.version.is_empty() { return "Downloading update…" }
+        return "Downloading Antyam ${st.version}…"
+    }
+    if st.state == "ready" {
+        if st.version.is_empty() { return "Update ready" }
+        return "Update ${st.version} ready"
+    }
+    if st.state == "up_to_date" { return "Antyam is up to date" }
+    if st.state == "error" {
+        if st.message.is_empty() { return "Update check failed" }
+        return "Update check failed: ${st.message}"
+    }
+    "Idle"
+}

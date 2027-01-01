@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-time setup for cross-compiling Ghostty Blood from Linux to x86_64-pc-windows-msvc.
+# One-time setup for cross-compiling Antyam from Linux to x86_64-pc-windows-msvc.
 # Installs xwin's MSVC CRT + Windows SDK under ~/.local/xwin, bind-mounts the tree at
 # /usr/local/include/xwin (Blood's external-package header guard only accepts system include
 # roots), and writes tools/win-clang. Needs: clang, lld-link, curl, tar, and sudo for the mount.

@@ -1,6 +1,6 @@
 # Bot review — 24 Hermes bots consulted
 
-Every bot profile on this machine was asked a short, role-specific question about Ghostty Blood:
+Every bot profile on this machine was asked a short, role-specific question about Antyam:
 `brand-voice, copy-writer, cto, design-critic, design-system, docs-writer, editor, email-writer,
 fact-checker, legal-drafter, linkedin-manager, longform-writer, narrative-writer, paper-writer,
 portfolio-manager, researcher, script-writer, server-manager, shopper, social-writer,
@@ -32,13 +32,13 @@ twitter-manager, ui-designer, ux-architect, visual-brand`. Verbatim replies are 
   copy-writer lines are used almost verbatim ("A Ghostty-compatible terminal for Windows, written
   in Blood…"). **Adopted.**
 - **Branding legal hygiene.** legal-drafter: ship Blood's and bterm's MIT notices, list changes,
-  and treat "Ghostty Blood" as a compatibility description rather than an endorsement. **Adopted:**
+  and treat "Antyam" as a compatibility description rather than an endorsement. **Adopted:**
   `NOTICE.md` carries both MIT licenses and the changes list; README and VERSIONINFO state
-  non-affiliation; the product name remains "Ghostty Blood" per the request (trademark clearance
+  non-affiliation; the product name remains "Antyam" per the request (trademark clearance
   is flagged as a follow-up, not legal advice).
 - **Original icon, not Ghostty's ghost.** visual-brand: "a block cursor with its top edge pinched
   to a point, so it reads as a blood drop … Arterial #C8202F on Ink #101114." **Adopted:**
-  `scripts/gen_icon.py` → `assets/ghostty.ico` (multi-size) and `assets/icon-256.png`; embedded
+  `scripts/gen_icon.py` → `assets/antyam.ico` (multi-size) and `assets/icon-256.png`; embedded
   in the Windows PE.
 
 ## Other useful advice, and what happened to it

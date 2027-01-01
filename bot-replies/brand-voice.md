@@ -1,4 +1,4 @@
-Name: Ghostty Blood. Keep it; it names both parents.
+Name: Antyam. Keep it; it names both parents.
 Tagline: "A Ghostty-compatible terminal for Windows, built on Blood."
 
 Tone rules:

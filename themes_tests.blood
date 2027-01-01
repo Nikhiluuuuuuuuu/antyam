@@ -1,6 +1,6 @@
 /// Unit tests for `themes.blood`: built-in palette catalog lookup, `light:`/`dark:` spec
 /// resolution, and 6-digit hex colour parsing.
-namespace ghostty
+namespace antyam
 
 priv fn btt_rgb(r: u8, g: u8, b: u8) -> vt.Rgb {
     vt.Rgb { r, g, b }
@@ -58,8 +58,8 @@ test "every built-in theme name resolves across case and ASCII padding with vali
         i += 1u64
     }
 
-    assert bt_theme_is_dark("Blood Dark") == .Some(true)
-    assert bt_theme_is_dark("Blood Light") == .Some(false)
+    assert bt_theme_is_dark("Antyam Dark") == .Some(true)
+    assert bt_theme_is_dark("Antyam Light") == .Some(false)
     assert bt_theme_is_dark("Catppuccin Mocha") == .Some(true)
     assert bt_theme_is_dark("Catppuccin Latte") == .Some(false)
     assert bt_theme_is_dark("Tokyo Night") == .Some(true)
@@ -81,9 +81,13 @@ test "every built-in theme name resolves across case and ASCII padding with vali
     assert bt_theme_is_dark("No Such Theme") is .None
 }
 
-test "Blood Dark and Blood Light match ui.terminal.Theme defaults and Catppuccin Mocha matches palette" {
-    assert btt_must_theme("Blood Dark") == ui.terminal.Theme.dark()
-    assert btt_must_theme("Blood Light") == ui.terminal.Theme.light()
+test "Antyam Dark and Antyam Light are the signature palettes and Catppuccin Mocha matches palette" {
+    let ad = btt_must_theme("Antyam Dark")
+    assert ad.bg == btt_rgb(0x0Au8, 0x0Du8, 0x13u8)
+    assert ad.cursor == btt_rgb(0xFFu8, 0x6Bu8, 0x5Eu8)
+    let al = btt_must_theme("Antyam Light")
+    assert al.bg == btt_rgb(0xF7u8, 0xF8u8, 0xFBu8)
+    assert al.fg == btt_rgb(0x1Cu8, 0x22u8, 0x30u8)
 
     let mocha: ui.terminal.Theme = btt_must_theme("Catppuccin Mocha")
     assert mocha.bg == btt_rgb(0x1Eu8, 0x1Eu8, 0x2Eu8)

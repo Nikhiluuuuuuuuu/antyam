@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Antyam per-user MSI (built with wixl from msitools). -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*"
+           Name="Antyam"
+           Language="1033"
+           Version="0.1.0"
+           Manufacturer="Antyam contributors"
+           UpgradeCode="7D6B2C9E-4E3A-4B2F-9E7C-1A5F8C3D2B10">
+    <Package InstallerVersion="200" Compressed="yes" InstallScope="perUser" />
+    <Media Id="1" Cabinet="antyam.cab" EmbedCab="yes" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="Antyam">
+            <Component Id="MainExe" Guid="B2C1D3E4-F506-4A7B-8C9D-0E1F2A3B4C5D" Win64="yes">
+              <File Id="AntyamExe" Name="antyam.exe" Source="dist/antyam-windows-x64.exe" KeyPath="yes" />
+              <File Id="Readme" Name="README.md" Source="README.md" />
+              <File Id="Notice" Name="NOTICE.md" Source="NOTICE.md" />
+              <File Id="License" Name="LICENSE" Source="LICENSE" />
+              <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuDir" Name="Antyam"
+                        Target="[INSTALLDIR]antyam.exe" WorkingDirectory="INSTALLDIR" Icon="antyam.exe" />
+              <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Antyam"
+                        Target="[INSTALLDIR]antyam.exe" WorkingDirectory="INSTALLDIR" Icon="antyam.exe" />
+              <RegistryValue Root="HKCU" Key="Software\Antyam" Name="InstallDir" Type="string" Value="[INSTALLDIR]" />
+            </Component>
+            <Component Id="UserPath" Guid="C3D4E5F6-A708-4B9C-8D0E-1F2A3B4C5D6E" Win64="yes">
+              <RegistryValue Root="HKCU" Key="Software\Antyam" Name="PathRegistered" Type="integer" Value="1" KeyPath="yes" />
+              <Environment Id="PathEnv" Name="PATH" Value="[INSTALLDIR]" Part="last" Action="set" System="no" />
+            </Component>
+            <Component Id="ContextMenu" Guid="D4E5F6A7-B809-4C0D-9E1F-2A3B4C5D6E7F" Win64="yes">
+              <RegistryValue Root="HKCU" Key="Software\Classes\Directory\shell\Antyam" Type="string" Value="Open Antyam here" KeyPath="yes" />
+              <RegistryValue Root="HKCU" Key="Software\Classes\Directory\shell\Antyam" Name="Icon" Type="string" Value="[INSTALLDIR]antyam.exe" />
+              <RegistryValue Root="HKCU" Key="Software\Classes\Directory\shell\Antyam\command" Type="string" Value="&quot;[INSTALLDIR]antyam.exe&quot; --dir &quot;%V&quot;" />
+              <RegistryValue Root="HKCU" Key="Software\Classes\Directory\Background\shell\Antyam" Type="string" Value="Open Antyam here" />
+              <RegistryValue Root="HKCU" Key="Software\Classes\Directory\Background\shell\Antyam" Name="Icon" Type="string" Value="[INSTALLDIR]antyam.exe" />
+              <RegistryValue Root="HKCU" Key="Software\Classes\Directory\Background\shell\Antyam\command" Type="string" Value="&quot;[INSTALLDIR]antyam.exe&quot; --dir &quot;%V&quot;" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ProgramMenuDir" Name="Antyam" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+    </Directory>
+
+    <Feature Id="Complete" Title="Antyam" Level="1">
+      <ComponentRef Id="MainExe" />
+      <ComponentRef Id="UserPath" />
+      <ComponentRef Id="ContextMenu" />
+    </Feature>
+  </Product>
+</Wix>

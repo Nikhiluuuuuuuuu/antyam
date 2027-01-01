@@ -1,6 +1,6 @@
 # NOTICE
 
-Ghostty Blood is derived from and depends on MIT-licensed software. Their notices are reproduced
+Antyam is derived from and depends on MIT-licensed software. Their notices are reproduced
 below and must accompany source and binary distributions.
 
 ## Blood — compiler, standard library, packages, and `apps/bterm`
@@ -71,16 +71,16 @@ SOFTWARE.
 
 ## Ghostty name
 
-GHOSTTY is the name of the Ghostty project (https://ghostty.org). Ghostty Blood is an independent
+GHOSTTY is the name of the Ghostty project (https://ghostty.org). Antyam is an independent
 project; it is not affiliated with, sponsored by, or endorsed by Ghostty or its authors. The name
 "Ghostty" is used only to describe compatibility with Ghostty's configuration and theme formats.
-The icon (`assets/ghostty.ico`) is original artwork (a blood-drop block cursor), not Ghostty's
+The icon (`assets/antyam.ico`) is original artwork (a blood-drop block cursor), not Ghostty's
 ghost logo. Anyone distributing this project commercially should review trademark use with
 counsel.
 
 ## Changes from `apps/bterm` v0.0.30
 
-- Renamed package/namespace to `ghostty` (binary `ghostty`, product "Ghostty Blood"), rebranded
+- Renamed package/namespace to `ghostty` (binary `ghostty`, product "Antyam"), rebranded
   user-facing strings, config directory, notifications, and Windows VERSIONINFO.
 - Added 1,298 Ghostty themes to the bundled catalog (1,340 total) via `scripts/gen_themes.py`;
   curated themes remain first so their tuned selection alpha/highlights are preserved.
@@ -94,9 +94,9 @@ counsel.
 - Added `conformance_tests.blood` (5 VT conformance tests), `scripts/verify.sh`,
   `scripts/conformance.sh`, `scripts/setup-windows-cross.sh`, `scripts/build-windows.sh`,
   `scripts/gen_icon.py`, `scripts/gen_themes.py`, `scripts/consult_bots.py`.
-- New icon (`assets/ghostty.ico`, `assets/icon-256.png`) and this documentation set.
+- New icon (`assets/antyam.ico`, `assets/icon-256.png`) and this documentation set.
 
-## Release additions (0.1.0)
+## Rename to Antyam and 0.1.0 additions
 
 - Terminal Inspector drawer wired to the palette and `Ctrl+Shift+I` / `Cmd+Shift+I`, with live
   snapshot capture for the active pane and pane shell recording.
@@ -114,7 +114,22 @@ counsel.
   `.github/workflows/build.yml` for Linux/macOS/Windows builds.
 - Shell environment now advertises `TERM_PROGRAM=GhosttyBlood` (alongside `TERM=xterm-256color`
   and `COLORTERM=truecolor`); compatibility matrix in `docs/COMPATIBILITY.md`.
-- Version 0.1.0; 173 tests.
+- Renamed the project to **Antyam** (package `antyam`, namespace `antyam`, binaries `antyam`,
+  default title/product "Antyam", native config directory `~/.config/antyam/config.toml`,
+  artifact/installer names). Ghostty compatibility terms, import paths and the `+` CLI remain.
+- New brand identity: glass terminal-prompt icon (`assets/antyam.ico`, `antyam.icns`,
+  `icon-*.png`, `social-preview.png`); Antyam Dark/Light signature themes with custom palettes;
+  brand accent updated to ember coral.
+- UI: bottom status bar (brand, cwd, broadcast, update and theme chips), About & Updates settings
+  tab, accented active tab + palette selection, palette footer key hints (Esc).
+- Features: broadcast input across panes (`toggle_broadcast_input`), background GitHub update
+  worker with automatic install/relaunch (`--update-worker`, `--check-update`, `auto_update`),
+  update status model.
+- Packaging: Windows NSIS `setup.exe` + MSI + enhanced `install.ps1`/`uninstall.ps1` (PATH,
+  Explorer context menu, App Paths, Add/Remove Programs); Linux `.deb` + desktop entry + MIME +
+  `x-terminal-emulator` alternative; macOS `.pkg`/`.dmg` + `Info.plist` (org.antyam.app);
+  GitHub Actions matrix for Linux/macOS/Windows and installers.
+- Build: release binaries use `--opt s --lto thin` (~4.5 MiB Linux binary); 181 tests.
 
 ## Tools used at build time (not redistributed)
 

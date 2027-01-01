@@ -1,0 +1,50 @@
+/// Pure updater tests (no network): semver ordering, GitHub release JSON parsing, asset
+/// selection, and status document round-trips.
+namespace antyam
+
+test "updater version parsing and ordering" {
+    assert up_trim_tag(" v1.2.3 ") == "1.2.3"
+    let v = up_parse_version("v0.10.2-rc1")
+    assert v.major == 0u64 && v.minor == 10u64 && v.patch == 2u64
+    assert up_version_gt("0.2.0", "0.1.0")
+    assert up_version_gt("1.0.0", "0.9.9")
+    assert up_version_gt("v0.1.10", "0.1.9")
+    assert !up_version_gt("0.1.0", "0.1.0")
+    assert !up_version_gt("0.0.9", "0.1.0")
+    assert !up_version_gt("garbage", "0.1.0")
+    assert up_version_gt("0.1.0", "garbage")
+}
+
+test "updater parses a GitHub release document and picks assets" {
+    let json: str = "{\"tag_name\":\"v0.2.0\",\"html_url\":\"https://example.test/release\",\"body\":\"notes\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"Antyam-linux-x86_64\",\"browser_download_url\":\"https://example.test/linux-x64\",\"size\":1234},{\"name\":\"Antyam-windows-x64.exe\",\"browser_download_url\":\"https://example.test/win.exe\",\"size\":5678},{\"name\":\"Antyam-macos-arm64\",\"browser_download_url\":\"https://example.test/mac\",\"size\":9012}]}"
+    let rel: UpRelease = match up_parse_release(json) {
+        .Some(r) => r,
+        .None => { assert false; return },
+    }
+    assert rel.tag_name == "v0.2.0"
+    assert rel.assets.len() == 3u64
+    assert up_release_is_newer(rel, "0.1.0")
+    assert !up_release_is_newer(rel, "0.2.0")
+    let linux_asset = up_find_asset(rel, ["Antyam-linux-aarch64", "Antyam-linux-x86_64"])
+    assert linux_asset is .Some(a) && a.name == "Antyam-linux-x86_64"
+    assert up_find_asset(rel, ["missing"]) is .None
+    assert up_parse_release("not json") is .None
+    // Platform candidate selection never returns empty on supported targets.
+    assert up_asset_candidates().len() >= 1u64
+}
+
+test "updater status document round-trips and formats headlines" {
+    let st: UpStatus = UpStatus {
+        state: "ready", version: "0.2.0", path: "/tmp/antyam.new",
+        url: "https://example.test/release", message: "",
+    }
+    let enc: str = up_status_encode(st)
+    let dec: Option<UpStatus> = up_status_decode(enc)
+    assert dec is .Some(d) && d.state == "ready" && d.version == "0.2.0"
+    assert up_status_decode("") is .None
+    assert up_status_decode("{\"state\":\"\"}") is .None
+    assert up_status_headline(st) == "Update 0.2.0 ready"
+    assert up_status_headline(UpStatus { state: "checking" }) == "Checking for updates…"
+    assert up_status_headline(UpStatus { state: "up_to_date" }) == "Antyam is up to date"
+    assert up_status_headline(UpStatus { state: "error", message: "offline" }) == "Update check failed: offline"
+}

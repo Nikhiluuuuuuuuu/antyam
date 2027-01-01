@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Ghostty Blood — macOS installer.
+# Antyam — macOS installer.
 # Usage:
-#   packaging/macos/install.sh                 # install dist/Ghostty Blood.app
+#   packaging/macos/install.sh                 # install dist/Antyam.app
 #   packaging/macos/install.sh --uninstall     # remove the installed app
 # Installs into /Applications when writable, otherwise ~/Applications.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-APP_NAME="Ghostty Blood.app"
+APP_NAME="Antyam.app"
 SRC="$ROOT/dist/$APP_NAME"
 
 if [ "$(uname -s)" != "Darwin" ]; then
@@ -36,4 +36,4 @@ fi
 rm -rf "$DEST/$APP_NAME"
 cp -R "$SRC" "$DEST/$APP_NAME"
 echo "Installed $DEST/$APP_NAME"
-echo "Launch it from Spotlight (Ghostty Blood), or run: open \"$DEST/$APP_NAME\""
+echo "Launch it from Spotlight (Antyam), or run: open \"$DEST/$APP_NAME\""

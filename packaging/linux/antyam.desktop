@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Antyam
+GenericName=Terminal
+Comment=A fast, premium terminal emulator written in Blood
+Exec=antyam %U
+Icon=antyam
+Terminal=false
+Categories=System;TerminalEmulator;
+MimeType=application/x-terminal-emulator;
+Keywords=terminal;shell;console;ghostty;blood;antyam;
+StartupNotify=true
+StartupWMClass=antyam

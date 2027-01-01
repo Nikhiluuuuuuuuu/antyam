@@ -1,7 +1,7 @@
 /// Unit tests for `config_io.blood`: path helpers, deep cloning, default/missing loads,
 /// atomic saves, comment-preserving field updates, polling reload/error/delete transitions,
 /// size-cap enforcement, and Ghostty config import.
-namespace ghostty
+namespace antyam
 
 priv fn ciot_remove_tree(dir: str) -> bool needs { std.sys.Fs } {
     try {
@@ -148,21 +148,21 @@ test "cio_default_config_path and cio_ghostty_config_path follow platform preced
             ("HOME", "/tmp/home-demo"),
         ]
         let from_xdg: Option<str> = provide { CiotEnv(xdg_vars) } { cio_default_config_path() }
-        assert from_xdg == .Some("/tmp/xdg-demo/ghostty/config.toml")
+        assert from_xdg == .Some("/tmp/xdg-demo/antyam/config.toml")
 
         let home_vars: Vec<(str, str)> = [
             ("XDG_CONFIG_HOME", ""),
             ("HOME", "/tmp/home-demo"),
         ]
         let from_home: Option<str> = provide { CiotEnv(home_vars) } { cio_default_config_path() }
-        assert from_home == .Some("/tmp/home-demo/.config/ghostty/config.toml")
+        assert from_home == .Some("/tmp/home-demo/.config/antyam/config.toml")
 
         let appdata_vars: Vec<(str, str)> = [
             ("APPDATA", "C:\\Users\\demo\\AppData\\Roaming"),
         ]
         let from_appdata: Option<str> = provide { CiotEnv(appdata_vars) } { cio_default_config_path() }
         let want_appdata: Option<str> = if std.os.target() is .Windows {
-            .Some("C:\\Users\\demo\\AppData\\Roaming\\ghostty\\config.toml")
+            .Some("C:\\Users\\demo\\AppData\\Roaming\\antyam\\config.toml")
         } else {
             .None
         }
@@ -174,9 +174,9 @@ test "cio_default_config_path and cio_ghostty_config_path follow platform preced
         ]
         let from_both: Option<str> = provide { CiotEnv(both_vars) } { cio_default_config_path() }
         let want_both: Option<str> = if std.os.target() is .Windows {
-            .Some("C:\\Users\\demo\\AppData\\Roaming\\ghostty\\config.toml")
+            .Some("C:\\Users\\demo\\AppData\\Roaming\\antyam\\config.toml")
         } else {
-            .Some("/tmp/home-demo/.config/ghostty/config.toml")
+            .Some("/tmp/home-demo/.config/antyam/config.toml")
         }
         assert from_both == want_both
 
@@ -296,7 +296,7 @@ test "cio_save_field preserves comments on existing keys and refuses error confi
         defer { let _ = ciot_remove_tree(dir) }
 
         let cfg_path: str = cio_join_rel(dir, "config.toml", '/')
-        let initial: str = "# Keep this user comment\ntheme = \"Blood Dark\" # inline note\nfont_size = 13.0\n"
+        let initial: str = "# Keep this user comment\ntheme = \"Antyam Dark\" # inline note\nfont_size = 13.0\n"
         std.sys.write_text(cfg_path, initial)?
 
         let (cfg, store): (BtConfig, BtConfigStore) = cio_load(cfg_path)
@@ -357,7 +357,7 @@ test "cio_save_field rejects external edits and preserves the disk file" {
         defer { let _ = ciot_remove_tree(dir) }
 
         let cfg_path: str = cio_join_rel(dir, "config.toml", '/')
-        std.sys.write_text(cfg_path, "theme = \"Blood Dark\"\nfont_size = 13.0\n")?
+        std.sys.write_text(cfg_path, "theme = \"Antyam Dark\"\nfont_size = 13.0\n")?
         let (cfg, store): (BtConfig, BtConfigStore) = cio_load(cfg_path)
         assert store.status == BtConfigStatus.Loaded
 
@@ -378,9 +378,9 @@ test "cio_poll_reload reloads external edits, retains last config on error, and 
         defer { let _ = ciot_remove_tree(dir) }
 
         let cfg_path: str = cio_join_rel(dir, "config.toml", '/')
-        std.sys.write_text(cfg_path, "theme = \"Blood Dark\"\nfont_size = 13.0\n")?
+        std.sys.write_text(cfg_path, "theme = \"Antyam Dark\"\nfont_size = 13.0\n")?
         let (active_cfg, store): (BtConfig, BtConfigStore) = cio_load(cfg_path)
-        assert active_cfg.theme == "Blood Dark"
+        assert active_cfg.theme == "Antyam Dark"
         assert (cio_poll_reload(mut store) is .None)
 
         let prev_ns: i64 = store.stamp.mtime_ns
@@ -658,7 +658,7 @@ test "config_io follows symlinks for load, reload, conflict detection, save, and
 
         let real_cfg: str = cio_join_rel(real_dir, "config.toml", '/')
         let link_cfg: str = cio_join_rel(link_dir, "config.toml", '/')
-        std.sys.write_text(real_cfg, "# dotfile comment\ntheme = \"Blood Dark\"\nfont_size = 13.0\n")?
+        std.sys.write_text(real_cfg, "# dotfile comment\ntheme = \"Antyam Dark\"\nfont_size = 13.0\n")?
         std.sys.Fs.symlink(real_cfg, link_cfg)?
         let (cfg, store): (BtConfig, BtConfigStore) = cio_load(link_cfg)
         assert cfg.font_size == 13.0

@@ -2,7 +2,7 @@
 /// poll-outcome banners, accessibility overlay announcements, worker action queueing and overflow
 /// draining, PTY poll watch synchronization, elapsed-time saturation, TX buffer consumption, and
 /// burst frame pacing.
-namespace ghostty
+namespace antyam
 
 priv fn dmtm_host_event(kind: u32, mods: u32, a: i32, b: i32) -> ui.engine.HostEvent {
     ui.engine.HostEvent { kind, mods, a, b, t_ns: 1u64 }
@@ -2097,9 +2097,9 @@ test "theme actions, inspector toggle, and browse themes work through the app" {
         assert app.cfg.theme == BT_THEME_NAMES[THEME_DISPLAY_ORDER[1u64]]
         assert app.wins[0u64].model.toast.starts_with("Theme: ")
         bt_exec_action(mut app, 1u64, BtAction.PrevTheme, mux, 2_000u64)
-        assert app.cfg.theme == "Blood Dark"
+        assert app.cfg.theme == "Antyam Dark"
         bt_exec_action(mut app, 1u64, BtAction.RandomTheme, mux, 3_000u64)
-        assert app.cfg.theme != "Blood Dark"
+        assert app.cfg.theme != "Antyam Dark"
 
         bt_exec_action(mut app, 1u64, BtAction.ToggleInspector, mux, 4_000u64)
         assert app.wins[0u64].model.inspector
@@ -2123,5 +2123,42 @@ test "theme actions, inspector toggle, and browse themes work through the app" {
         bt_handle_msg(mut app, 1u64, BtMsg.ShuffleTheme, mux, 7_000u64)
         assert app.cfg.theme != before_shuffle
         assert app.wins[0u64].model.toast.starts_with("Theme: ")
+    }
+}
+
+test "broadcast mirror only mirrors key, commit, and paste inputs" {
+    let c = bt_broadcast_mirror(ui.terminal.PaneInput.Commit { text: "ls -la\n", composed: false, repeat: false })
+    match c {
+        .Some(ui.terminal.PaneInput.Commit { text, .. }) => assert text == "ls -la\n",
+        _ => assert false,
+    }
+    let p = bt_broadcast_mirror(ui.terminal.PaneInput.Paste("hello"))
+    match p {
+        .Some(ui.terminal.PaneInput.Paste(text)) => assert text == "hello",
+        _ => assert false,
+    }
+    assert bt_broadcast_mirror(ui.terminal.PaneInput.Copy) is .None
+    assert bt_broadcast_mirror(ui.terminal.PaneInput.OpenFind) is .None
+}
+
+test "broadcast toggle, auto-update toggle, and update status flow through the app" {
+    provide { MultiPaneLayers } {
+        let mux: BtMux = BtMux.None
+        defer bt_mux_release(move mux)
+        let .Some(app) = dmtm_bt_app() else { assert false; return }
+        defer bt_consume_app(move app)
+        assert !app.wins[0u64].model.broadcast_input
+        bt_exec_action(mut app, 1u64, BtAction.ToggleBroadcastInput, mux, 1_000u64)
+        assert app.wins[0u64].model.broadcast_input
+        assert app.wins[0u64].model.toast == "Broadcast input on"
+        bt_handle_msg(mut app, 1u64, BtMsg.ToggleBroadcast, mux, 2_000u64)
+        assert !app.wins[0u64].model.broadcast_input
+
+        let before: bool = app.cfg.auto_update
+        bt_handle_msg(mut app, 1u64, BtMsg.ToggleAutoUpdate, mux, 3_000u64)
+        assert app.cfg.auto_update == !before
+        bt_handle_msg(mut app, 1u64, BtMsg.InstallUpdate, mux, 4_000u64)
+        // No staged update in the test environment, so this must stay a no-op toast.
+        assert app.wins[0u64].model.toast == "No update ready"
     }
 }
