@@ -8,8 +8,8 @@ interactive shells. This page records what is verified today and what is not.
 
 | Platform | Build path | Status |
 |---|---|---|
-| Windows 10/11 (x64) | `scripts/build-windows.sh` (cross-build) or native `blood build --release`; GUI subsystem, D3D12 + DirectWrite, ConPTY | PE verified; native CI build + 188 tests pass on `windows-latest`; installers built with NSIS/wixl; not launched interactively here |
-| Linux (x64 / arm64) | `scripts/verify.sh`, `scripts/package-linux.sh`, `packaging/linux/build-deb.sh` | Built, tested (188 tests), screenshotted headlessly on aarch64; x86-64 build, tests and .deb pass in CI |
+| Windows 10/11 (x64) | `scripts/build-windows.sh` (cross-build) or native `blood build --release`; GUI subsystem, D3D12 + DirectWrite, ConPTY | PE verified; native CI build + 192 tests pass on `windows-latest`; installers built with NSIS/wixl; not launched interactively here |
+| Linux (x64 / arm64) | `scripts/verify.sh`, `scripts/package-linux.sh`, `packaging/linux/build-deb.sh` | Built, tested (192 tests), screenshotted headlessly on aarch64; x86-64 build, tests and .deb pass in CI |
 | macOS (Apple Silicon) | `scripts/build-macos.sh`, `packaging/macos/install.sh` | Built, tested and packaged as `.app`/`.pkg`/`.dmg` by CI on `macos-latest`; not launched here |
 
 The GUI layer is Blood's own `pkg/ui` stack, which ships native backends for all three

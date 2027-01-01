@@ -22,16 +22,16 @@ applicable by design. The last column is Antyam 0.1.0 (what this version actuall
 | Split panes / tree | yes | yes | yes | no | yes | yes | yes | yes | yes | **yes** |
 | Split zoom / maximize pane | yes | yes | yes | — | yes | yes | yes | partial | partial | **yes** |
 | Tab reorder (keyboard) | yes | yes | yes | — | yes | yes | yes | yes | yes | **yes** |
-| Tab drag / tear-out | yes (macOS) | yes | yes | — | yes | yes | yes | yes | yes | no (roadmap) |
+| Tab drag / tear-out | yes (macOS) | yes | yes | — | yes | yes | yes | yes | yes | **yes** (drag to reorder; no tear-out) |
 | Tab colors / badges / rich content | partial | yes | yes | — | partial | yes (vertical tabs) | yes | yes | yes (badges) | partial (progress/unread) |
-| Vertical tabs / workspace sidebar | no | no | no | no | partial | yes | no | no | yes | no (roadmap) |
+| Vertical tabs / workspace sidebar | no | no | no | no | partial | yes | no | no | yes | **yes** (tab sidebar) |
 | Quick Terminal / drop-down hotkey | yes (macOS) | quake mode | no | no | no | hotkey window | no | no | yes | **yes** |
 | Fullscreen | yes | yes | yes | yes | yes | yes | yes | yes | yes | **yes** |
 | Focus mode (hide chrome) | no | yes | no | no | no | yes | yes | no | no | **yes** |
 | Read-only mode | no | read-only pane | no | no | no | no | no | no | yes | **yes** |
 | Duplicate tab / reopen closed tab | no | yes (reopen) | yes | — | partial | yes | yes | yes | partial | **yes** |
 | Close other tabs | no | yes | partial | — | partial | yes | partial | partial | partial | **yes** (idle tabs kept if running) |
-| Saved sessions / layout restore | no | yes | yes (sessions) | no | yes (mux) | yes (restoration) | launch configs | profiles | persistent daemon | no (roadmap) |
+| Saved sessions / layout restore | no | yes | yes (sessions) | no | yes (mux) | yes (restoration) | launch configs | profiles | persistent daemon | **yes** (tabs, splits, pane cwd; fresh shells; plus `[layouts]`) |
 | Native vertical tabs | no | no | no | no | no | yes | no | no | workspace tree | no (roadmap) |
 
 ## Shells, profiles, hosts and input
@@ -52,12 +52,13 @@ applicable by design. The last column is Antyam 0.1.0 (what this version actuall
 | Prompt jumping | yes | no | yes | no | yes | yes | no | no | yes | **yes** |
 | Click-to-move cursor in prompt | yes (1.3) | no | no | no | no | no | yes | no | no | no (roadmap) |
 | Command composer / multiline editor | no | no | no | no | no | yes | partial | no | no | no (roadmap) |
+| Paste history | no | no | no | no | no | yes | yes | no | no | **yes** (palette) |
 | Autocomplete / command search | no | no | no | no | no | yes (history) | yes | no | no | no (roadmap) |
 | Command blocks (input + output grouped) | no | no | no | no | no | partial | yes (blocks) | no | yes (gutter/fold/sticky) | partial (prompt marks + inspector) |
 | Vi input / copy mode | partial (key tables) | no | hints/remote | yes | yes | yes (copy mode) | vim editing | no | vi input modes | no (roadmap) |
 | Hints mode (keyboard URLs/paths) | no | no | hints kitten | yes | yes | smart selection | no | no | yes | no (roadmap) |
 | AI command suggestions / chat / agents | no | experimental chat | no | no | no | opt-in AI chat | yes (agent) | plugins | MCP/control API | no (roadmap) |
-| Launch configurations | no | layout restore | sessions | no | workspaces | arrangements | yes | profiles | layouts | no (roadmap) |
+| Launch configurations | no | layout restore | sessions | no | workspaces | arrangements | yes | profiles | layouts | **yes** (`[layouts]` tabs) |
 
 ## Text, graphics and terminal protocols
 
@@ -102,7 +103,7 @@ applicable by design. The last column is Antyam 0.1.0 (what this version actuall
 | Fonts / size / line height / cell width | yes | yes | yes | yes | yes | yes | yes | yes | yes | **yes** |
 | Font ligatures & feature strings | yes | yes | yes | no | yes | yes | yes | yes | yes | **yes** |
 | Background opacity / translucency | yes | yes (acrylic) | yes | yes | yes | yes | yes | yes | yes | **yes** |
-| Background image | yes (macOS) | yes | yes | no | partial | yes | yes | yes | yes | no (roadmap) |
+| Background image | yes (macOS) | yes | yes | no | partial | yes | yes | yes | yes | **yes** (fit + opacity) |
 | Padding controls | yes | yes | yes | yes | yes | yes | yes | yes | yes | **yes** |
 | Cursor style customization | yes | yes | yes | yes | yes | yes | yes | yes | yes | partial (shape from program; blink toggle) |
 | Inactive pane dimming | yes | no | yes | no | yes | yes | yes | partial | yes | **yes** |
@@ -132,25 +133,27 @@ applicable by design. The last column is Antyam 0.1.0 (what this version actuall
 
 ## Current totals for Antyam 0.1.0
 
-- **188 tests pass** (`blood test`), `blood check` clean, 1,340 themes resolve, five platforms
-  artifacts built by CI (Linux x86-64, Linux arm64 local, macOS arm64, Windows x64, Windows
-  installers).
-- **Included:** tabs, splits, duplicate tab, reopen closed tab, close other tabs (idle), multiple
-  windows, Quick Terminal, focus mode, read-only mode, fullscreen, scrollback search/navigation/
-  copy/clear, prompt jumping, 1,340 themes, 9 accent colors, typography, opacity/glass, profiles
-  (built-in + custom + default), SSH host discovery + custom connections, snippets/workflows,
-  command palette with dynamic entries, broadcast input, Kitty graphics/keyboard, truecolor,
-  synchronized output, hyperlinks, IME, notifications, progress, shell integration, Accessibility,
-  Terminal Inspector, self-updater, Ghostty import + `+` CLI, installers for all OSes, config hot
-  reload, headless screenshots.
+- **192 tests pass** (`blood test`), `blood check` clean, 1,340 themes resolve, platform artifacts
+  built by CI (Linux x86-64, Linux arm64 local, macOS arm64, Windows x64, Windows installers).
+- **77 capabilities:** 56 Included, 6 Partial, 15 Roadmap (the live counts in Settings → Features).
+- **Included:** tabs, splits, duplicate/reopen/close-other tabs, **tab drag reordering**, vertical
+  tab sidebar, **saved sessions and split/cwd layout restore**, multiple windows, Quick Terminal,
+  focus mode, read-only mode, fullscreen, scrollback search/navigation/copy/clear, prompt jumping,
+  paste history, 1,340 themes, **Atelier design system** (warm obsidian/ember, custom vector icon
+  set, flat editorial settings, unified Antyam Dark/Light), 9 accent colors, typography,
+  opacity/glass, background images (cover/contain/stretch + opacity), profiles (built-in + custom +
+  default), SSH host discovery + custom connections, snippets/workflows, launch layouts, command
+  palette with dynamic entries, broadcast input, Kitty graphics/keyboard, truecolor, synchronized
+  output, hyperlinks, IME, notifications, progress, shell integration, Accessibility, Terminal
+  Inspector, self-updater, Ghostty import + `+` CLI, installers for all OSes, config hot reload,
+  headless screenshots.
 - **Partial:** Sixel decoding (no renderer upload), scrollbar overlay, bidi, cursor shape
   selection (protocol-driven; no config enum), command blocks (prompt marks + inspector only),
   keybinding GUI editing (config file + shortcut reference).
-- **Roadmap:** tab drag/tear-out, saved sessions/layout restore, vertical tabs/sidebar, built-in
-  SFTP/Telnet/serial, encrypted vault, launch configurations, background image, theme studio,
-  custom prompt builder, vi copy mode, hints mode, autocomplete/composer, paste history/instant
-  replay, semantic output selection, full Sixel, ReGIS, tmux control mode, running-instance
-  control API, AI suggestions/agents, AppleScript/Python API, mobile companion.
+- **Roadmap (15):** built-in SFTP/Telnet/serial, encrypted vault, theme studio, custom prompt
+  builder, vi copy mode, hints mode, autocomplete/composer, Instant Replay, semantic output
+  selection, full Sixel, ReGIS, tmux control mode, running-instance control API, AI
+  suggestions/agents, AppleScript/Python API, mobile companion.
 
 ## New capabilities added in this version
 
@@ -171,13 +174,29 @@ applicable by design. The last column is Antyam 0.1.0 (what this version actuall
    (idle tabs; running tabs kept with a notice).
 9. **Dynamic command palette** — open tabs, profiles, connections and snippets appear before the
    theme list; themes remain searchable.
-10. **In-app capability catalog** — Settings → Features lists all 75 capabilities with Included/
+10. **In-app capability catalog** — Settings → Features lists all 77 capabilities with Included/
     Partial/Roadmap status and quick actions.
-11. **Premium chrome refresh** — always-visible unified command bar with brand mark, accent-tinted
-    gradient bar and active tab, gradient status bar, accent swatches, refined sidebar icons and
-    new Profiles/Connections/Snippets/Features tabs.
-12. **Config extensions** — `accent_color`, `default_profile`, `[profiles]`, `[connections]`,
-    `[snippets]` with TOML round-trip, Ghostty-style aliases untouched, and serialized diffs.
+11. **Atelier design system** — warm obsidian surfaces, parchment ink, ember accent, flat
+    editorial settings without cards, a custom 24-grid stroke icon set drawn with canvas vectors on
+    every host (no fallback glyphs), compact 40 pt command bar, unified warm Antyam Dark/Light
+    terminal palettes, and flat status/navigation rails.
+12. **Background images** — image-package decode (PNG/JPEG/WebP/GIF/BMP/PPM/QOI/TGA), GPU texture
+    upload/release, file picker, opacity slider, cover/contain/stretch fit, panes dim to reveal.
+13. **Vertical tab sidebar** — collapsible full-height tab rail with cwd captions, close buttons,
+    new-tab action, sidebar action + command bar button.
+14. **Paste history** — last 20 copied texts surfaced as `Paste: …` palette entries.
+15. **Launch layouts** — `[layouts]` multi-tab configurations launched from the palette.
+16. **Config extensions** — `accent_color`, `default_profile`, `restore_session`, `[profiles]`,
+    `[connections]`, `[snippets]`, `[layouts]`, `background_image`, `background_image_opacity`,
+    `background_image_fit` with TOML round-trip and serialized diffs.
+17. **Tab drag reordering** — drag a tab with the pointer and release on another slot to reorder;
+    click selection and keyboard Move Tab Left/Right still work.
+18. **Saved sessions & layout restore** — saves the primary window's tabs, binary split tree and
+    each pane's working directory to `session.tsv` beside the config on shutdown and every 30 s;
+    restores them at launch with fresh shells in place. Toggle in Settings → Behavior
+    (`restore_session`, on by default).
+19. **Warm default themes** — Antyam Dark (obsidian `#12110F`, parchment `#F2ECE1`, ember
+    `#FF6B4A`) and Antyam Light (warm paper `#F7F4EE`) now match the app chrome exactly.
 
 ## Sources
 

@@ -15,7 +15,7 @@ Windows, POSIX PTY elsewhere), `pkg/ui.terminal` (terminal pane, graphics, links
 [NOTICE.md](NOTICE.md)). Antyam is not affiliated with or endorsed by the Ghostty project; see
 [What "Ghostty-compatible" means](#what-ghostty-compatible-means).
 
-> **State (v0.1.0):** `blood check`, the **188-test suite** and headless rendering pass on Linux.
+> **State (v0.1.0):** `blood check`, the **192-test suite** and headless rendering pass on Linux.
 > GitHub Actions builds, tests and packages Linux x86-64, macOS arm64 and Windows x64 (including
 > `.deb`, `.pkg`/`.dmg`, MSI and NSIS setup). Windows and macOS binaries are built and test-checked
 > in CI but were not launched interactively on those platforms while preparing this release.
@@ -33,6 +33,8 @@ Windows, POSIX PTY elsewhere), `pkg/ui.terminal` (terminal pane, graphics, links
 | ![Profiles](docs/screenshots/demo-profiles.png) | ![Connections](docs/screenshots/demo-connections.png) |
 | **Snippets** | **Features catalog** |
 | ![Snippets](docs/screenshots/demo-snippets.png) | ![Features](docs/screenshots/demo-features.png) |
+| **Vertical tab sidebar** | **Background image** |
+| ![Sidebar](docs/screenshots/demo-sidebar.png) | ![Background](docs/screenshots/demo-background.png) |
 
 ## What's new in 0.1.0
 
@@ -69,12 +71,29 @@ Windows, POSIX PTY elsewhere), `pkg/ui.terminal` (terminal pane, graphics, links
   closed, running tabs kept with a notice).
 - **Accent color presets** — nine live chrome accents in **Settings → Appearance**, persisted as
   `accent_color`.
-- **Premium chrome refresh** — always-visible unified command bar with brand mark and accent-tinted
-  gradients, active-tab gradient, gradient status bar, refined sidebar and new **Profiles,
-  Connections, Snippets and Features** tabs. **Settings → Features** lists every capability with
-  Included / Partial / Roadmap status.
-- **Dynamic command palette** — open tabs, profiles, connections and snippets appear ahead of the
-  1,340-theme catalog.
+- **Unified command bar** — always-visible top bar with solid ember brand tile, `ANTYAM / title`
+  lockup, flat tabs with accent rule and a compact action cluster. **Settings → Features** lists
+  every capability with Included / Partial / Roadmap status.
+- **Dynamic command palette** — open tabs, profiles, connections, layouts, paste history and
+  snippets appear ahead of the 1,340-theme catalog.
+- **Background images** — PNG/JPEG/WebP/GIF/BMP/PPM/QOI/TGA behind the terminal grid, with native
+  file picker, opacity slider and cover/contain/stretch fit in **Settings → Appearance**
+  (`background_image`, `background_image_opacity`, `background_image_fit`).
+- **Vertical tab sidebar** — collapsible full-height sidebar listing tabs with cwd captions,
+  per-tab close buttons and a new-tab control (command bar sidebar button / `toggle_sidebar`).
+- **Paste history** — copied text is remembered (last 20) and offered in the palette as
+  `Paste: …`.
+- **Launch layouts** — named multi-tab layouts under `[layouts]` (`name = "cmd1 ;; cmd2"`)
+  launched from the palette as `Launch layout: <name>`.
+- **Atelier design system** — warm obsidian surfaces, parchment ink and an ember accent; a
+  compact 40 pt command bar; flat editorial settings without cards; a custom 24-grid stroke icon
+  set drawn with canvas vectors on every host (no fallback glyphs); and unified warm Antyam
+  Dark/Light terminal palettes.
+- **Tab drag reordering** — drag tabs to reorder and release to drop; click selection and
+  Move Tab Left/Right still work.
+- **Saved sessions & layout restore** — restores the primary window's tabs, split tree and every
+  pane's working directory on launch (`restore_session`, on by default; toggle in Settings →
+  Behavior). Fresh shells start in place.
 
 ## Install
 
@@ -185,7 +204,7 @@ EOF
 chmod +x bin/wgpu-clang
 
 export BLOOD_CC="$HOME/.local/wgpu-native/bin/wgpu-clang"
-blood check && blood test                      # 188 tests
+blood check && blood test                      # 192 tests
 blood build --release --opt s --lto thin antyam.main -o dist/antyam-linux
 make package-linux                             # tar.gz + .deb
 ```
@@ -249,6 +268,9 @@ prod = "ops@prod.example"
 
 [snippets]
 deploy = "./deploy.sh"
+
+[layouts]
+dev = "git status ;; htop"
 ```
 
 Ghostty config: put it at the usual Ghostty path and use **Settings → Import from Ghostty**; the
@@ -257,11 +279,11 @@ current config is backed up to `<config>.bak` first.
 ## Verification
 
 ```sh
-scripts/verify.sh          # check + 188 tests + CLI conformance + release build + screenshots
+scripts/verify.sh          # check + 192 tests + CLI conformance + release build + screenshots
 scripts/conformance.sh     # replay the VT conformance corpus
 ```
 
-- **188/188 tests pass** — config/TOML round-trips, Ghostty import, theme catalog (all 1,340
+- **192/192 tests pass** — config/TOML round-trips, Ghostty import, session persistence, theme catalog (all 1,340
   themes resolve; Antyam Dark/Light signature palettes pinned), keymap/action parsing, layout/tab/
   split state machine, chrome rendering contracts, status bar, About/Updates tab, inspector,
   notifications, CLI formatters, updater semver/JSON/status helpers, broadcast mirror, launch
@@ -271,7 +293,7 @@ scripts/conformance.sh     # replay the VT conformance corpus
   `toggle_broadcast_input`, `check_for_updates`, `copy_scrollback`, `toggle_inspector`,
   `toggle_fullscreen`, theme actions), `+list-keybinds`, `+list-colors`, `+show-config --default`.
 - Headless render: `--demo --headless-mode terminal|settings|about|palette|splits|inspector|
-  profiles|connections|snippets|features --screenshot`, plus a real PTY run, under wgpu's software
+  profiles|connections|snippets|features|sidebar --screenshot`, plus a real PTY run, under wgpu's software
   Vulkan adapter.
 - Windows PE verified structurally (x86-64, GUI subsystem, D3D12/DXGI/DWrite/DComp/DWM/IMM32/
   GDI32/SHELL32/ole32/OLEAUT32/USER32/KERNEL32 imports, embedded icon + VERSIONINFO `0.1.0`).

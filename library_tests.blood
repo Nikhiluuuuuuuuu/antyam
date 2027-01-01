@@ -111,7 +111,7 @@ test "bt_snippet_list provides platform starters plus custom snippets without du
 }
 
 test "config TOML parses and renders accent_color, default_profile, profiles, connections, snippets" {
-    let src = "theme = \"Antyam Dark\"\naccent_color = \"#22D3EE\"\ndefault_profile = \"Zsh\"\n\n[profiles]\nwork = \"zsh -l\"\n\n[connections]\nprod = \"ops@prod.example\"\n\n[snippets]\ndeploy = \"./deploy.sh\"\n"
+    let src = "theme = \"Antyam Dark\"\naccent_color = \"#22D3EE\"\ndefault_profile = \"Zsh\"\nbackground_image = \"/tmp/bg.png\"\nbackground_image_opacity = 0.4\nbackground_image_fit = \"contain\"\n\n[profiles]\nwork = \"zsh -l\"\n\n[connections]\nprod = \"ops@prod.example\"\n\n[snippets]\ndeploy = \"./deploy.sh\"\n\n[layouts]\ndev = \"git status ;; htop\"\n"
     let loaded = match cfg_parse_toml(src) {
         .Ok(l) => l,
         .Err(m) => {
@@ -131,6 +131,9 @@ test "config TOML parses and renders accent_color, default_profile, profiles, co
     assert rendered.contains("[profiles]\nwork = \"zsh -l\"\n")
     assert rendered.contains("[connections]\nprod = \"ops@prod.example\"\n")
     assert rendered.contains("[snippets]\ndeploy = \"./deploy.sh\"\n")
+    assert rendered.contains("[layouts]\ndev = \"git status ;; htop\"\n")
+    assert rendered.contains("background_image = \"/tmp/bg.png\"\n")
+    assert rendered.contains("background_image_fit = \"contain\"\n")
     let round = match cfg_parse_toml(rendered) {
         .Ok(l) => l,
         .Err(_) => {
@@ -138,6 +141,18 @@ test "config TOML parses and renders accent_color, default_profile, profiles, co
             cfg_default()
         },
     }
+    assert round.config.background_image == cfg.background_image
+    assert round.config.background_image_opacity == cfg.background_image_opacity
+    assert round.config.background_image_fit == cfg.background_image_fit
+    assert round.config.layouts.len() == 1u64 && round.config.layouts[0u64].name == "dev"
+    assert round.config.background_image == "/tmp/bg.png"
+    assert round.config.background_image_fit == "contain"
+    assert round.config.background_image_opacity == 0.4
+    assert round.config.accent_color == cfg.accent_color
+    assert round.config.default_profile == cfg.default_profile
+    assert round.config.profiles.len() == cfg.profiles.len()
+    assert round.config.connections.len() == cfg.connections.len()
+    assert round.config.snippets.len() == cfg.snippets.len()
     assert round.config == cfg
 }
 

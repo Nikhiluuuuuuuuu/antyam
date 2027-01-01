@@ -9454,36 +9454,36 @@ priv fn bt_theme_is_dark(name: str) -> Option<bool> {
     .Some(BT_THEME_IS_DARK[idx])
 }
 
-/// Signature Antyam dark theme: deep blue-graphite surface with ember accents and a
-/// high-contrast ANSI palette.
+/// Signature Antyam Dark: warm obsidian, parchment ink and ember glow. Shares its surface ladder
+/// with the app chrome so the terminal and window read as one object.
 priv fn bt_antyam_dark() -> ui.terminal.Theme {
     let ansi: [vt.Rgb; 16] = [
-        bt_hex(0x1A202C), bt_hex(0xFF6B6B), bt_hex(0x7EE787), bt_hex(0xF2CC60),
-        bt_hex(0x6CB6FF), bt_hex(0xD2A8FF), bt_hex(0x56D4DD), bt_hex(0xC9D1D9),
-        bt_hex(0x5A6577), bt_hex(0xFF8B8B), bt_hex(0x98F0A0), bt_hex(0xFFE08A),
-        bt_hex(0x93C5FD), bt_hex(0xE2C4FF), bt_hex(0x7CE7EE), bt_hex(0xF5F8FC),
+        bt_hex(0x1C1917), bt_hex(0xF26D5B), bt_hex(0x9ECB8A), bt_hex(0xE8C170),
+        bt_hex(0x8FB8DE), bt_hex(0xC9A6D9), bt_hex(0x8FCFC4), bt_hex(0xD9D1C5),
+        bt_hex(0x6E665D), bt_hex(0xFF8574), bt_hex(0xB7DDA5), bt_hex(0xF4D48C),
+        bt_hex(0xA9CCEB), bt_hex(0xDBC0E8), bt_hex(0xA6E0D7), bt_hex(0xFAF5EC),
     ]
     ui.terminal.Theme {
-        fg: bt_hex(0xE7ECF3), bg: bt_hex(0x0A0D13), cursor: bt_hex(0xFF6B5E),
-        cursor_text: bt_hex(0x0A0D13), selection_bg: bt_hex(0x2B3547), selection_alpha: 0.55,
-        match_bg: bt_hex(0x3A4154), active_match_bg: bt_hex(0x8A5A2E),
-        link_color: bt_hex(0x7FB2FF), ansi,
+        fg: bt_hex(0xF2ECE1), bg: bt_hex(0x12110F), cursor: bt_hex(0xFF6B4A),
+        cursor_text: bt_hex(0x17120F), selection_bg: bt_hex(0x3A2C25), selection_alpha: 0.55,
+        match_bg: bt_hex(0x4A3A2E), active_match_bg: bt_hex(0x8A4A2E),
+        link_color: bt_hex(0xE8B16A), ansi,
     }
 }
 
-/// Signature Antyam light theme: paper-white surface with crimson cursors and crisp ANSI hues.
+/// Signature Antyam Light: warm paper, espresso ink and burnt-ember cursor with muted editorial ANSI.
 priv fn bt_antyam_light() -> ui.terminal.Theme {
     let ansi: [vt.Rgb; 16] = [
-        bt_hex(0x2A3242), bt_hex(0xD93A3A), bt_hex(0x1F8A4C), bt_hex(0xA86A00),
-        bt_hex(0x2563EB), bt_hex(0x8B46C9), bt_hex(0x0E7C86), bt_hex(0xC5CDDA),
-        bt_hex(0x667085), bt_hex(0xF05252), bt_hex(0x2FA866), bt_hex(0xC48A1A),
-        bt_hex(0x4B83F0), bt_hex(0xA56AE0), bt_hex(0x1B9AA5), bt_hex(0xF3F6FB),
+        bt_hex(0x292524), bt_hex(0xC2410C), bt_hex(0x3F7A4E), bt_hex(0x9A6A12),
+        bt_hex(0x3A6B95), bt_hex(0x7E548F), bt_hex(0x2C7A78), bt_hex(0xD6CFC4),
+        bt_hex(0x78716C), bt_hex(0xD9532F), bt_hex(0x4F9462), bt_hex(0xB58527),
+        bt_hex(0x4E84B3), bt_hex(0x9968AD), bt_hex(0x3A9391), bt_hex(0xFAF6EF),
     ]
     ui.terminal.Theme {
-        fg: bt_hex(0x1C2230), bg: bt_hex(0xF7F8FB), cursor: bt_hex(0xD6382F),
-        cursor_text: bt_hex(0xFFFFFF), selection_bg: bt_hex(0xCBD6E6), selection_alpha: 0.55,
-        match_bg: bt_hex(0xFFE8A3), active_match_bg: bt_hex(0xFFC46B),
-        link_color: bt_hex(0x1A66D9), ansi,
+        fg: bt_hex(0x1C1917), bg: bt_hex(0xF7F4EE), cursor: bt_hex(0xC2410C),
+        cursor_text: bt_hex(0xFFF9F0), selection_bg: bt_hex(0xE5D5C7), selection_alpha: 0.60,
+        match_bg: bt_hex(0xF7D9A0), active_match_bg: bt_hex(0xF2C078),
+        link_color: bt_hex(0xB45309), ansi,
     }
 }
 

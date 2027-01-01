@@ -66,13 +66,37 @@ is visible inside the app under **Settings → Features**.
 
 ## New features that remain on the roadmap
 
-- Tab drag reordering and tear-out; saved sessions/layout restore; native vertical tabs.
-- Full Sixel renderer upload, ReGIS vector graphics, overlay scrollbar visuals.
-- Vi copy mode, hints mode, composer, autocomplete, paste history, Instant Replay.
-- Background images, theme studio, custom prompt builder, cursor-shape settings.
-- Native SFTP/Telnet/serial, encrypted vault, launch configurations.
-- tmux `-CC` control mode, running-instance control API, AppleScript/Python API, mobile companion.
-- AI command suggestions, chat and agent mode.
+- Native SFTP/Telnet/serial, encrypted connection vault, theme studio, custom prompt builder.
+- Vi copy mode, hints mode, command composer, vi input mode, Instant Replay, semantic output
+  selection, full Sixel renderer upload, ReGIS vector graphics.
+- tmux `-CC` control mode, running-instance control API, AI suggestions/agents,
+  AppleScript/Python API, mobile companion.
 
 These are listed as **Roadmap** in Settings → Features and in [FEATURES.md](FEATURES.md); they are
-not claimed as implemented in v0.1.0.
+not claimed as implemented in v0.1.0. Shipped in this pass: tab drag reordering, saved
+sessions/layout restore (tabs, splits, pane cwd), paste history, background images, launch
+layouts, vertical tab sidebar, and the Atelier design system.
+
+## Design language research (2027-01)
+
+The Atelier redesign was grounded in measured public design systems and icon-library guidance:
+
+- **Linear** — obsidian `#08090A` canvas, `#0F1011` panels, `#F7F8F8` headings, cool grey body
+  `#8A8F98`, `1px` `#23252A` outlines, 4 px spacing base, light primary pills and a single small
+  indigo accent. Source: <https://devault.design/design-md/linear>.
+- **Raycast** — near-black `#07080a` canvas with a four-step dark surface ladder, hairline
+  `#242728` borders, zero drop shadows, Inter type, one primary action. Source:
+  <https://www.shadcn.io/design/raycast>.
+- **Warp** — warm near-black `#161412` / `#1f1d1b`, parchment text `#faf9f6`, monochrome warm
+  grays, uppercase tracked micro-labels. Source:
+  <https://open-design.ai/plugins/design-system-warp/>.
+- **Zed** — minimal chrome, keyboard-first command palette, reduced visual noise. Source:
+  <https://zed.101.dev/tutorials/interface-overview.html>.
+- **Lucide Icons** — 24 px grid, 2 px stroke, rounded caps/joins, ISC licence; recommended default
+  outline family for product UI. Source: <https://pikaicons.com/blog/best-free-icon-libraries>.
+
+Applied decisions: a warm obsidian surface ladder with parchment ink and a single ember accent;
+flat settings built from hairlines and space instead of nested cards; a compact 40 pt command bar
+with left-aligned tabs and a 2 px ember active rule; a custom 24-grid stroke icon painter rendered
+through `ui.canvas` on every host (no platform glyph fallback); and unified warm Antyam Dark/Light
+terminal palettes.

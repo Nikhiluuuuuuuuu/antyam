@@ -588,7 +588,7 @@ test "dm_parse_args treats -- as end of options and keeps it as a flag value" {
     assert dm_parse_args(["--rows", "--"]).error == .Some("invalid value for --rows")
     assert dm_parse_args(["--headless-mode", "--"]).error == .Some(std.text.concat(
         "invalid value for --headless-mode ",
-        "(expected terminal, settings, palette, splits, inspector, about, profiles, connections, snippets, or features)",
+        "(expected terminal, settings, palette, splits, inspector, about, profiles, connections, snippets, features, or sidebar)",
     ))
 }
 
@@ -866,4 +866,5 @@ test "updater flags parse cleanly and help mentions them" {
     assert dm_parse_headless_mode("connections") == .Some(DmHeadlessMode.Connections)
     assert dm_parse_headless_mode("snippets") == .Some(DmHeadlessMode.Snippets)
     assert dm_parse_headless_mode("features") == .Some(DmHeadlessMode.Features)
+    assert dm_parse_headless_mode("sidebar") == .Some(DmHeadlessMode.Sidebar)
 }

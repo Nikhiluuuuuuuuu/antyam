@@ -130,6 +130,11 @@ counsel.
   `x-terminal-emulator` alternative; macOS `.pkg`/`.dmg` + `Info.plist` (org.antyam.app);
   GitHub Actions matrix for Linux/macOS/Windows and installers.
 - Build: release binaries use `--opt s --lto thin` (~4.5 MiB Linux binary); 188 tests.
+- Second UI/feature pass: editorial flat UI (solid brand tile, flat rule tabs, flat status bar,
+  outlined keycaps, micro-labels, flat cards and square controls); background images via the
+  pure-Blood `image` package with GPU upload, native file picker, opacity and fit; vertical tab
+  sidebar; paste history; `[layouts]` launch configurations; config fields `background_image`,
+  `background_image_opacity`, `background_image_fit`, `layouts`; `--headless-mode sidebar`.
 - UI/feature pass: always-visible unified command bar with brand mark and accent gradients;
   accent color presets (`accent_color`); launch profiles (`[profiles]`, `default_profile`,
   Settings → Profiles); SSH host discovery + custom `[connections]` (Settings → Connections);

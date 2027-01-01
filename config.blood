@@ -94,6 +94,8 @@ priv struct BtConfig {
     priv quick_terminal_position: BtQuickPos = .Top,
     priv quick_terminal_size: f32 = 0.5,
     priv auto_update: bool = true,
+    /// Restore open tabs, split layout and pane working directories on next launch.
+    priv restore_session: bool = true,
     priv keys: Vec<BtKeybind> = [],
     /// UI accent color as `#RRGGBB`; empty selects the signature Ember accent.
     priv accent_color: str = "",
@@ -105,6 +107,14 @@ priv struct BtConfig {
     priv connections: Vec<BtNamedCmd> = [],
     /// Custom snippets/workflows (`[snippets] name = "command"`).
     priv snippets: Vec<BtNamedCmd> = [],
+    /// Optional background image path (png/jpg/webp/gif/bmp/ppm/qoi/tga), `~` expanded.
+    priv background_image: str = "",
+    /// Background image layer opacity in `[0.05, 1.0]`.
+    priv background_image_opacity: f32 = 0.55,
+    /// Background image fit: cover, contain, or stretch.
+    priv background_image_fit: str = "cover",
+    /// Named multi-tab launch configurations (`[layouts] name = "cmd1 ;; cmd2"`).
+    priv layouts: Vec<BtNamedCmd> = [],
 }
 
 priv struct BtConfigLoad {
@@ -363,6 +373,9 @@ priv fn cfg_apply_toml_entry(mut cfg: BtConfig, mut warnings: Vec<str>, key: str
         "auto_update" => if cfg_parse_toml_bool(val, key, mut warnings) is .Some(v) {
             cfg.auto_update = v
         },
+        "restore_session" => if cfg_parse_toml_bool(val, key, mut warnings) is .Some(v) {
+            cfg.restore_session = v
+        },
         "accent_color" => match val {
             .Str(v) => cfg.accent_color = v.clone(),
             _ => warnings.push("invalid value for accent_color: expected string"),
@@ -374,6 +387,24 @@ priv fn cfg_apply_toml_entry(mut cfg: BtConfig, mut warnings: Vec<str>, key: str
         "profiles" => cfg.profiles = cfg_parse_named_table(val, "profiles", mut warnings),
         "connections" => cfg.connections = cfg_parse_named_table(val, "connections", mut warnings),
         "snippets" => cfg.snippets = cfg_parse_named_table(val, "snippets", mut warnings),
+        "layouts" => cfg.layouts = cfg_parse_named_table(val, "layouts", mut warnings),
+        "background_image" => match val {
+            .Str(v) => cfg.background_image = v.clone(),
+            _ => warnings.push("invalid value for background_image: expected string"),
+        },
+        "background_image_opacity" => if cfg_parse_toml_f32(val, key, 0.05, 1.0, mut warnings) is .Some(v) {
+            cfg.background_image_opacity = v
+        },
+        "background_image_fit" => match val {
+            .Str(v) => {
+                if v == "cover" || v == "contain" || v == "stretch" {
+                    cfg.background_image_fit = v.clone()
+                } else {
+                    warnings.push("invalid value for background_image_fit: expected cover, contain, or stretch")
+                }
+            },
+            _ => warnings.push("invalid value for background_image_fit: expected string"),
+        },
         "keys" => match val {
             .Table(key_entries) => {
                 let i: u64 = 0u64
@@ -1028,12 +1059,17 @@ priv fn cfg_render_toml_filtered(cfg: BtConfig, include_defaults: bool, defaults
         quick_terminal_position,
         quick_terminal_size,
         auto_update,
+        restore_session,
         keys,
         accent_color,
         default_profile,
         profiles,
         connections,
         snippets,
+        layouts,
+        background_image,
+        background_image_opacity,
+        background_image_fit,
     } = cfg
     let BtConfig {
         theme: d_theme,
@@ -1060,12 +1096,17 @@ priv fn cfg_render_toml_filtered(cfg: BtConfig, include_defaults: bool, defaults
         quick_terminal_position: d_quick_terminal_position,
         quick_terminal_size: d_quick_terminal_size,
         auto_update: d_auto_update,
+        restore_session: d_restore_session,
         keys: d_keys,
         accent_color: d_accent_color,
         default_profile: d_default_profile,
         profiles: d_profiles,
         connections: d_connections,
         snippets: d_snippets,
+        layouts: d_layouts,
+        background_image: d_background_image,
+        background_image_opacity: d_background_image_opacity,
+        background_image_fit: d_background_image_fit,
     } = defaults
     let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(if include_defaults { 512u64 } else { 128u64 })
     if include_defaults || theme != d_theme {
@@ -1145,11 +1186,23 @@ priv fn cfg_render_toml_filtered(cfg: BtConfig, include_defaults: bool, defaults
     if include_defaults || auto_update != d_auto_update {
         cfg_push_kv_bool(mut out, "auto_update", auto_update)
     }
+    if include_defaults || restore_session != d_restore_session {
+        cfg_push_kv_bool(mut out, "restore_session", restore_session)
+    }
     if include_defaults || accent_color != d_accent_color {
         cfg_push_kv_str(mut out, "accent_color", accent_color)
     }
     if include_defaults || default_profile != d_default_profile {
         cfg_push_kv_str(mut out, "default_profile", default_profile)
+    }
+    if include_defaults || background_image != d_background_image {
+        cfg_push_kv_str(mut out, "background_image", background_image)
+    }
+    if include_defaults || background_image_opacity != d_background_image_opacity {
+        cfg_push_kv_f32(mut out, "background_image_opacity", background_image_opacity)
+    }
+    if include_defaults || background_image_fit != d_background_image_fit {
+        cfg_push_kv_str(mut out, "background_image_fit", background_image_fit)
     }
     if include_defaults || profiles != d_profiles {
         if profiles.len() == 0u64 && !include_defaults {
@@ -1170,6 +1223,13 @@ priv fn cfg_render_toml_filtered(cfg: BtConfig, include_defaults: bool, defaults
             out.push_str("snippets = {}\n")
         } else if snippets.len() > 0u64 {
             cfg_push_named_table(mut out, "snippets", snippets)
+        }
+    }
+    if include_defaults || layouts != d_layouts {
+        if layouts.len() == 0u64 && !include_defaults {
+            out.push_str("layouts = {}\n")
+        } else if layouts.len() > 0u64 {
+            cfg_push_named_table(mut out, "layouts", layouts)
         }
     }
     if include_defaults {

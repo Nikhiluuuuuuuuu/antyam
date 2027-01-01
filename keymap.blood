@@ -54,6 +54,8 @@ priv enum BtAction {
     NewProfile(u64),
     ConnectHost(u64),
     RunSnippet(u64),
+    PasteHistory(u64),
+    RunLayout(u64),
     DuplicateTab,
     ReopenClosedTab,
     CloseOtherTabs,
@@ -65,6 +67,7 @@ priv enum BtAction {
     ScrollBottom,
     ToggleReadOnly,
     ToggleFocusMode,
+    ToggleSidebar,
     SendText(u64),
 }
 
@@ -130,7 +133,7 @@ priv fn km_has_ascii_prefix_ci(s: str, prefix: str) -> bool {
 
 /// Single source of truth for canonical Ghostty-compatible action names, shared across
 /// `km_parse_action`, `bt_action_name`, and `bt_fmt_cli_actions`.
-priv const BT_CLI_ACTIONS: [(BtAction, str); 65] = [
+priv const BT_CLI_ACTIONS: [(BtAction, str); 66] = [
     (BtAction.Unbound, "unbind"),
     (BtAction.NewTab, "new_tab"),
     (BtAction.CloseTab, "close_tab"),
@@ -195,6 +198,7 @@ priv const BT_CLI_ACTIONS: [(BtAction, str); 65] = [
     (BtAction.ScrollBottom, "scroll_to_bottom"),
     (BtAction.ToggleReadOnly, "toggle_read_only"),
     (BtAction.ToggleFocusMode, "toggle_focus_mode"),
+    (BtAction.ToggleSidebar, "toggle_sidebar"),
     (BtAction.SendText(0u64), "text:..."),
 ]
 
@@ -686,6 +690,8 @@ priv fn km_action_allows_repeat(action: BtAction) -> bool {
         | .NewProfile(_)
         | .ConnectHost(_)
         | .RunSnippet(_)
+        | .PasteHistory(_)
+        | .RunLayout(_)
         | .DuplicateTab
         | .ReopenClosedTab
         | .CloseOtherTabs
@@ -695,6 +701,7 @@ priv fn km_action_allows_repeat(action: BtAction) -> bool {
         | .ScrollBottom
         | .ToggleReadOnly
         | .ToggleFocusMode
+        | .ToggleSidebar
         | .SendText(_) => false,
     }
 }
@@ -1000,7 +1007,7 @@ priv fn km_palette_entries_for(
     km: BtKeymap,
 ) -> Vec<BtPaletteEntry> {
     let bindings = km.bindings.view_of()
-    let out: Vec<BtPaletteEntry> = Vec.with_capacity(53 + BT_THEME_NAMES.len())
+    let out: Vec<BtPaletteEntry> = Vec.with_capacity(54 + BT_THEME_NAMES.len())
 
     km_push_palette_cmd(mut out, bindings, platform, "New Tab", "Tabs", .NewTab)
     km_push_palette_cmd(mut out, bindings, platform, "Close Tab", "Tabs", .CloseTab)
@@ -1038,6 +1045,7 @@ priv fn km_palette_entries_for(
     km_push_palette_cmd(mut out, bindings, platform, "Toggle Broadcast Input", "View", .ToggleBroadcastInput)
     km_push_palette_cmd(mut out, bindings, platform, "Toggle Read-Only Mode", "View", .ToggleReadOnly)
     km_push_palette_cmd(mut out, bindings, platform, "Toggle Focus Mode", "View", .ToggleFocusMode)
+    km_push_palette_cmd(mut out, bindings, platform, "Toggle Tab Sidebar", "View", .ToggleSidebar)
     km_push_palette_cmd(mut out, bindings, platform, "Scroll Up One Line", "Scrollback", .ScrollLineUp)
     km_push_palette_cmd(mut out, bindings, platform, "Scroll Down One Line", "Scrollback", .ScrollLineDown)
     km_push_palette_cmd(mut out, bindings, platform, "Scroll Page Up", "Scrollback", .ScrollPageUp)

@@ -3,7 +3,7 @@
 /// Kept free of `WindowHost` and I/O calls so all UI state stays declarative over `ui.View<BtMsg>`.
 namespace antyam
 
-priv const BT_TABBAR_H_PT: f32 = 52.0
+priv const BT_TABBAR_H_PT: f32 = 40.0
 /// Unified titlebar / tab bar height on Windows (clears the 32 pt host caption buttons and 6 pt top resize border).
 priv const BT_WIN_TABBAR_H_PT: f32 = 40.0
 /// Total width of the three 46 pt Windows 11 host-drawn caption buttons (minimize, maximize, close).
@@ -70,7 +70,7 @@ priv const CH_MAX_SPLIT_DEPTH: u64 = 64u64
 priv const CH_SPLIT_KEY_OFFSET: u64 = 1_000_000u64
 priv const CH_PALETTE_MAX_ROWS: u64 = 128u64
 priv const HAIRLINE_PT: f32 = 0.5
-priv const SHEET_RADIUS_PT: f32 = 18.0
+priv const SHEET_RADIUS_PT: f32 = 12.0
 /// Dark edge drawn around every sheet.
 priv const SHEET_CONTOUR_PT: f32 = 0.5
 priv const SHEET_FILL_ALPHA: f32 = 0.90
@@ -115,17 +115,17 @@ priv const BAR_COMPACT_WIDTH_PT: f32 = 520.0
 priv const ACTION_INSET_PT: f32 = 2.0
 priv const FOCUS_TICK_WIDTH_PT: f32 = 20.0
 priv const FOCUS_TICK_HEIGHT_PT: f32 = 2.0
-priv const SETTINGS_SIDEBAR_MIN_WIDTH_PT: f32 = 580.0
+priv const SETTINGS_SIDEBAR_MIN_WIDTH_PT: f32 = 600.0
 /// Minimum card interior height that fits the sidebar title, all five nav rows, and the footer.
-priv const SETTINGS_SIDEBAR_MIN_HEIGHT_PT: f32 = 300.0
-priv const SETTINGS_SIDEBAR_WIDTH_PT: f32 = 176.0
-priv const SETTINGS_PANE_INSET_PT: f32 = 6.0
-priv const SETTINGS_PANE_HEADER_PT: f32 = 48.0
-priv const SETTINGS_ROW_PADDING_PT: f32 = 14.0
-priv const SETTINGS_BODY_PADDING_PT: f32 = 20.0
-priv const SETTINGS_BODY_TOP_PT: f32 = 16.0
+priv const SETTINGS_SIDEBAR_MIN_HEIGHT_PT: f32 = 380.0
+priv const SETTINGS_SIDEBAR_WIDTH_PT: f32 = 208.0
+priv const SETTINGS_PANE_INSET_PT: f32 = 0.0
+priv const SETTINGS_PANE_HEADER_PT: f32 = 64.0
+priv const SETTINGS_ROW_PADDING_PT: f32 = 0.0
+priv const SETTINGS_BODY_PADDING_PT: f32 = 28.0
+priv const SETTINGS_BODY_TOP_PT: f32 = 22.0
 /// Settings content this wide puts a list beside a preview. Narrower content stacks them.
-priv const SETTINGS_COLUMNS_WIDTH_PT: f32 = 480.0
+priv const SETTINGS_COLUMNS_WIDTH_PT: f32 = 440.0
 priv const SETTINGS_LIST_WIDTH_PT: f32 = 206.0
 priv const TEXT_SPECIMEN_HEIGHT_PT: f32 = 116.0
 priv const SLIDER_WIDTH_PT: f32 = 88.0
@@ -212,6 +212,7 @@ priv enum BtMsg {
     ShuffleTheme,
     ToggleBroadcast,
     ToggleAutoUpdate,
+    ToggleRestoreSession,
     CheckForUpdates,
     InstallUpdate,
     ImportGhostty,
@@ -227,6 +228,12 @@ priv enum BtMsg {
     SetAccent(u64),
     ToggleReadOnly,
     ToggleFocusMode,
+    ToggleSidebar,
+    TabDrag { tab: u64, x: f32, commit: bool },
+    PickBackgroundImage,
+    ClearBackgroundImage,
+    SetBgImageOpacity(f32),
+    SetBgFit(u64),
 }
 
 /// Active `OSC 9;4` progress bar state retained per pane.
@@ -300,6 +307,16 @@ priv struct BtWinModel {
     /// Recently closed tabs (cwd + command) for Reopen Closed Tab (most recent last, capped at 12).
     closed_cwds: Vec<str> = [],
     closed_cmds: Vec<str> = [],
+    /// Uploaded background image (GPU texture) and its pixel dimensions for aspect-fit drawing.
+    bg_image: Option<ui.ImageId> = .None,
+    bg_w: u32 = 0u32,
+    bg_h: u32 = 0u32,
+    bg_path: str = "",
+    bg_error: bool = false,
+    /// Vertical tab sidebar visibility (toggled from the command bar / palette).
+    sidebar_open: bool = false,
+    /// Recently copied/OSC52 texts for the palette paste history (most recent last, cap 20).
+    paste_history: Vec<str> = [],
 }
 
 /// Compact theme snapshot carried across chrome draw helpers.
@@ -335,6 +352,8 @@ priv fn ch_overlay_top_pad(m: BtWinModel) -> f32 {
 
 /// Height of the slim bottom status bar (hidden for Quick Terminal and tiny windows).
 priv const CH_STATUS_BAR_H_PT: f32 = 26.0
+/// Width of the collapsible vertical tab sidebar.
+priv const CH_SIDEBAR_W_PT: f32 = 224.0
 
 priv fn bt_status_bar_height(m: BtWinModel) -> f32 {
     if m.is_quick || m.focus_mode || !std.f32.is_finite(m.win_h) || m.win_h < 140.0 {
@@ -678,19 +697,19 @@ priv fn ch_accent(pal: ChPalette, a: f32) -> ui.Color {
             let tuned: ui.Color = if pal.is_dark { base } else { ui.Color.over_srgb(base, shade(1.0), 0.22) }
             tuned.with_alpha(a)
         }
-        .None => ch_tone(pal, 0xFF6B5E, 0xC92B26).with_alpha(a),
+        .None => ch_tone(pal, 0xFF6B4A, 0xC2410C).with_alpha(a),
     }
 }
 
-/// Velvety garnet for filled active controls (switches and slider tracks); clears 3:1 vs dark cards
-/// and 4.5:1 vs white.
+/// Ember fill for selected controls. Deep enough to carry parchment text at 4.5:1 and bright
+/// enough to hold its own against obsidian chrome.
 priv fn ch_accent_fill(pal: ChPalette) -> ui.Color {
     match pal.accent {
         .Some(rgb) => {
             let base: ui.Color = ui.terminal.srgb_to_ui(rgb, 1.0)
             if pal.is_dark { base } else { ui.Color.over_srgb(base, shade(1.0), 0.22) }
         }
-        .None => ch_tone(pal, 0xE8503F, 0xC92B26),
+        .None => ch_tone(pal, 0xE85D3D, 0xC2410C),
     }
 }
 
@@ -744,9 +763,16 @@ priv fn press_fills(pal: ChPalette, base: ui.Color, selection: RowSelection) -> 
     }
 }
 
+/// Warm obsidian surface ladder (dark) and warm paper ladder (light). Chrome uses this palette
+/// regardless of the terminal theme, like Warp/Linear, so every surface relationship stays
+/// intentional when users swap colour schemes.
+priv fn ch_surface(pal: ChPalette) -> ui.Color {
+    ch_tone(pal, 0x12110F, 0xF4F1EB)
+}
+
 /// Terminal ground under bar controls, which take `alpha` only when the window is translucent.
 priv fn bar_ground(pal: ChPalette, alpha: f32) -> ui.Color {
-    ch_bg(pal, if pal.translucent { alpha } else { 1.0 })
+    if pal.translucent { ch_bg(pal, alpha) } else { ch_surface(pal) }
 }
 
 /// Resting ink for bar controls, which fade while another window is in front.
@@ -757,62 +783,45 @@ priv fn bar_ink(pal: ChPalette) -> ui.Color {
 /// Ground for the bar and for regions without a live pane. Panes paint their own background, so a
 /// translucent window leaves the root clear and every region covers the desktop exactly once.
 priv fn ground_fill(m: BtWinModel, pal: ChPalette) -> ui.Color {
-    if pal.translucent { ch_bg(pal, bt_effective_bg_alpha(m.cfg)) } else { ui.Color.clear() }
+    if pal.translucent { ch_bg(pal, bt_effective_bg_alpha(m.cfg)) } else { ch_surface(pal) }
 }
 
 priv fn divider_color(pal: ChPalette) -> ui.Color {
-    tinted(pal, ch_bg(pal, 1.0), 0.085, 0.10)
+    ch_tone(pal, 0x2A2621, 0xD8D2C8)
 }
 
-/// Theme-tinted sheet surface in encoded sRGB. Label contrast stays independent of the terminal's
-/// own foreground so muted palettes remain legible.
+/// Sheet surface: deep obsidian above the canvas, warm paper in light mode.
 priv fn ch_panel(pal: ChPalette) -> ui.Color {
-    let bg = ch_bg(pal, 1.0)
-    if pal.is_dark {
-        ui.Color.over_srgb(bg, ch_white(1.0), 0.042)
-    } else {
-        ui.Color.over_srgb(bg, ch_white(1.0), 0.85)
-    }
+    ch_tone(pal, 0x181614, 0xFAF8F4)
 }
 
-/// Settings sidebar surface: matches the frosted dark sheet, and sinks slightly on light themes so
-/// the inset content pane and white grouped cards lift cleanly above it.
+/// Settings sidebar surface: one quiet step below the panel.
 priv fn sidebar_fill(pal: ChPalette) -> ui.Color {
-    if pal.is_dark { ch_panel(pal) } else { ui.Color.over_srgb(ch_bg(pal, 1.0), shade(1.0), 0.042) }
+    ch_tone(pal, 0x141210, 0xEFEAE3)
 }
 
-/// Settings inset content pane surface.
+/// Settings content plane.
 priv fn pane_fill(pal: ChPalette) -> ui.Color {
-    let bg = ch_bg(pal, 1.0)
-    if pal.is_dark {
-        ui.Color.over_srgb(bg, ch_white(1.0), 0.062)
-    } else {
-        ui.Color.over_srgb(bg, shade(1.0), 0.018)
-    }
+    ch_tone(pal, 0x1A1815, 0xFBF9F5)
 }
 
-/// Fill of grouped cards inside Settings: lifted above the pane on dark themes, crisp white on light.
+/// Fill of grouped rows inside Settings: a restrained lift off the pane.
 priv fn card_fill(pal: ChPalette) -> ui.Color {
-    let bg = ch_bg(pal, 1.0)
-    if pal.is_dark {
-        ui.Color.over_srgb(bg, ch_white(1.0), 0.092)
-    } else {
-        ui.Color.over_srgb(bg, ch_white(1.0), 0.92)
-    }
+    ch_tone(pal, 0x1D1A17, 0xFFFFFF)
 }
 
 @derive(Copy, Eq)
 priv enum WellSurface { Sheet, Card }
 
-/// Recessed well for segmented tracks, steppers, and keycaps.
+/// Recessed well for switches, steppers, and keycaps.
 priv fn well_fill(pal: ChPalette, surface: WellSurface = .Card) -> ui.Color {
     if pal.is_dark {
         match surface {
-            .Card => ui.Color.over_srgb(card_fill(pal), shade(1.0), 0.28),
-            .Sheet => ui.Color.over_srgb(ch_panel(pal), ch_white(1.0), 0.048),
+            .Card => ch_tone(pal, 0x100F0D, 0x000000),
+            .Sheet => ch_tone(pal, 0x151311, 0x000000),
         }
     } else {
-        ui.Color.over_srgb(ch_white(1.0), shade(1.0), 0.052)
+        ch_tone(pal, 0xF2EEE7, 0xF2EEE7)
     }
 }
 
@@ -833,29 +842,28 @@ priv fn frosted_fill(pal: ChPalette) -> ui.Color {
 }
 
 priv fn ch_ink(pal: ChPalette) -> ui.Color {
-    ch_tone(pal, 0xE6E7EB, 0x1D1D1F)
+    ch_tone(pal, 0xF4EFE6, 0x1C1917)
 }
 
 priv fn ch_quiet(pal: ChPalette) -> ui.Color {
-    ch_tone(pal, 0xB0B3BC, 0x52545C)
+    ch_tone(pal, 0xB8B0A4, 0x57534E)
 }
 
 priv fn ch_muted(pal: ChPalette) -> ui.Color {
-    ch_tone(pal, 0x8A8D96, 0x6E7078)
+    ch_tone(pal, 0x8B8377, 0x7A736B)
 }
 
-/// Hairline ink. Metal blends in linear light, where white over a dark surface needs roughly an
-/// eighth of the alpha that black needs over a light one.
+/// Hairline ink. Warm and low-contrast: enough to structure a layout, never enough to stripe it.
 priv fn ch_line(pal: ChPalette, alpha: f32) -> ui.Color {
-    if pal.is_dark { ch_white(alpha * 0.12) } else { ui.Color.from_rgb(0x0B0C11, alpha) }
+    if pal.is_dark { ch_white(alpha * 0.62) } else { ui.Color.from_rgb(0x1C1917, alpha * 0.9) }
 }
 
 priv fn ch_press(pal: ChPalette) -> ui.Color {
-    if pal.is_dark { ch_white(0.018) } else { shade(0.12) }
+    if pal.is_dark { ch_white(0.028) } else { shade(0.12) }
 }
 
 priv fn ch_hover(pal: ChPalette) -> ui.Color {
-    if pal.is_dark { ch_white(0.010) } else { shade(0.07) }
+    if pal.is_dark { ch_white(0.014) } else { shade(0.07) }
 }
 
 @derive(Copy)
@@ -863,10 +871,10 @@ priv enum ChTone { Info, Success, Warning, Error }
 
 priv fn ch_tone_ink(pal: ChPalette, tone: ChTone) -> ui.Color {
     match tone {
-        .Info => ch_tone(pal, 0x93C8FF, 0x125490),
-        .Success => ch_tone(pal, 0x8BE1AE, 0x146340),
-        .Warning => ch_tone(pal, 0xFFCF7E, 0x804807),
-        .Error => ch_tone(pal, 0xFFA4AC, 0x8A2433),
+        .Info => ch_tone(pal, 0x9FC4E8, 0x1E4E79),
+        .Success => ch_tone(pal, 0x94D3AC, 0x1E6B45),
+        .Warning => ch_tone(pal, 0xE8B96A, 0x8A4B08),
+        .Error => ch_tone(pal, 0xF1968C, 0x9B2C2C),
     }
 }
 
@@ -946,69 +954,447 @@ priv fn ch_hairline_h(mut v: ui.View<BtMsg>, key: str, pal: ChPalette, alpha: f3
     v.decorative()
 }
 
+/// Lucide-style stroke icon family. Every glyph is drawn from a small set of 24-grid primitives so
+/// icons stay optically uniform on every host instead of falling back to platform emoji/glyphs.
+priv fn ch_icon_code(symbol: str) -> u64 {
+    match symbol {
+        "plus" => 1u64,
+        "plus.square.on.square" | "plus.rectangle.on.rectangle" | "doc.on.doc" => 2u64,
+        "xmark" => 3u64,
+        "xmark.square" => 4u64,
+        "xmark.rectangle" => 5u64,
+        "chevron.right" => 6u64,
+        "chevron.left" => 7u64,
+        "arrow.left" => 8u64,
+        "arrow.right" => 9u64,
+        "arrow.up" => 10u64,
+        "arrow.down" => 11u64,
+        "arrow.left.to.line" => 12u64,
+        "arrow.right.to.line" => 13u64,
+        "arrow.up.to.line" => 14u64,
+        "arrow.down.to.line" => 15u64,
+        "arrow.left.and.right" => 16u64,
+        "arrow.up.and.down" => 17u64,
+        "arrow.up.left.and.arrow.down.right" => 18u64,
+        "arrow.clockwise" => 19u64,
+        "arrow.triangle.2.circlepath" => 20u64,
+        "equal.square" => 21u64,
+        "rectangle.split.2x1" | "square.split.2x1" => 22u64,
+        "rectangle.split.1x2" | "square.split.1x2" => 23u64,
+        "rectangle.stack" => 24u64,
+        "macwindow.badge.plus" => 25u64,
+        "terminal" => 26u64,
+        "power" => 27u64,
+        "gearshape" => 28u64,
+        "doc.on.clipboard" => 30u64,
+        "magnifyingglass" => 31u64,
+        "trash" => 32u64,
+        "paintpalette" => 33u64,
+        "sidebar.right" => 34u64,
+        "sidebar.left" => 35u64,
+        "antenna.radiowaves.left.and.right" => 36u64,
+        "textformat" | "textformat.size" => 37u64,
+        "textformat.size.larger" => 38u64,
+        "textformat.size.smaller" => 39u64,
+        "keyboard" => 40u64,
+        "circle.lefthalf.filled" => 41u64,
+        "info.circle.fill" => 42u64,
+        "checkmark" => 43u64,
+        "checkmark.circle.fill" => 44u64,
+        "exclamationmark.triangle.fill" => 45u64,
+        "bolt.fill" => 46u64,
+        "lock.fill" => 47u64,
+        "return" => 48u64,
+        "command" => 49u64,
+        "slider.horizontal.3" => 50u64,
+        _ => 51u64,
+    }
+}
+
+priv fn ic_line(mut c: ui.canvas.Ctx, s: f32, x1: f32, y1: f32, x2: f32, y2: f32, st: ui.canvas.StrokeStyle) {
+    c.line(ui.canvas.Pt.new(x1 * s, y1 * s), ui.canvas.Pt.new(x2 * s, y2 * s), st)
+}
+
+priv fn ic_arc(mut c: ui.canvas.Ctx, s: f32, cx: f32, cy: f32, r: f32, a0: f32, a1: f32, st: ui.canvas.StrokeStyle) {
+    c.arc(ui.canvas.Pt.new(cx * s, cy * s), r * s, a0, a1, st)
+}
+
+priv fn ic_dot(mut c: ui.canvas.Ctx, s: f32, cx: f32, cy: f32, r: f32, ink: ui.Color) {
+    let n = 12u64
+    let prev = ui.canvas.Pt.new((cx + r) * s, cy * s)
+    let first = prev
+    let i: u64 = 1u64
+    let last = prev
+    while i <= n {
+        let a = 6.283185307 * i.to_f32() / n.to_f32()
+        let cur = ui.canvas.Pt.new((cx + r * std.f32.cos(a)) * s, (cy + r * std.f32.sin(a)) * s)
+        c.tri_solid(ui.canvas.Pt.new(cx * s, cy * s), last, cur, ink, 0u32)
+        i += 1u64
+    }
+}
+
+priv fn ic_half_disc(mut c: ui.canvas.Ctx, s: f32, cx: f32, cy: f32, r: f32, ink: ui.Color) {
+    let n = 10u64
+    let center = ui.canvas.Pt.new(cx * s, cy * s)
+    let i: u64 = 0u64
+    let last = ui.canvas.Pt.new((cx - r) * s, cy * s)
+    while i < n {
+        let a0 = 1.5707963268 + 3.1415926536 * i.to_f32() / n.to_f32()
+        let a1 = 1.5707963268 + 3.1415926536 * (i + 1u64).to_f32() / n.to_f32()
+        let p0 = ui.canvas.Pt.new((cx + r * std.f32.cos(a0)) * s, (cy + r * std.f32.sin(a0)) * s)
+        let p1 = ui.canvas.Pt.new((cx + r * std.f32.cos(a1)) * s, (cy + r * std.f32.sin(a1)) * s)
+        c.tri_solid(center, p0, p1, ink, 0u32)
+        i += 1u64
+    }
+}
+
+priv fn ic_rect(mut c: ui.canvas.Ctx, s: f32, x1: f32, y1: f32, x2: f32, y2: f32, st: ui.canvas.StrokeStyle) {
+    ic_line(mut c, s, x1, y1, x2, y1, st)
+    ic_line(mut c, s, x2, y1, x2, y2, st)
+    ic_line(mut c, s, x2, y2, x1, y2, st)
+    ic_line(mut c, s, x1, y2, x1, y1, st)
+}
+
+/// Paints one icon code into a canvas box. `box` is the box edge in points; grid space is 24.
+priv fn ch_paint_icon(mut c: ui.canvas.Ctx, code: u64, box: f32, ink: ui.Color) {
+    let s = box / 24.0
+    let st = ui.canvas.StrokeStyle { width: std.f32.max(1.05, 1.72 * s), ink, caps: ui.CAP_ROUND }
+    let thin = ui.canvas.StrokeStyle { width: std.f32.max(1.0, 1.35 * s), ink, caps: ui.CAP_ROUND }
+    match code {
+        1u64 => {
+            ic_line(mut c, s, 12.0, 5.0, 12.0, 19.0, st)
+            ic_line(mut c, s, 5.0, 12.0, 19.0, 12.0, st)
+        }
+        2u64 => {
+            ic_rect(mut c, s, 8.0, 8.0, 20.0, 20.0, st)
+            ic_line(mut c, s, 16.0, 5.5, 16.0, 4.0, st)
+            ic_line(mut c, s, 16.0, 4.0, 4.0, 4.0, st)
+            ic_line(mut c, s, 4.0, 4.0, 4.0, 16.0, st)
+            ic_line(mut c, s, 4.0, 16.0, 5.5, 16.0, st)
+            ic_line(mut c, s, 14.0, 5.0, 14.0, 7.5, st)
+            ic_line(mut c, s, 13.0, 6.2, 15.0, 6.2, st)
+        }
+        3u64 => {
+            ic_line(mut c, s, 6.0, 6.0, 18.0, 18.0, st)
+            ic_line(mut c, s, 18.0, 6.0, 6.0, 18.0, st)
+        }
+        4u64 => {
+            ic_rect(mut c, s, 4.0, 4.0, 20.0, 20.0, st)
+            ic_line(mut c, s, 9.0, 9.0, 15.0, 15.0, st)
+            ic_line(mut c, s, 15.0, 9.0, 9.0, 15.0, st)
+        }
+        5u64 => {
+            ic_rect(mut c, s, 3.0, 6.0, 21.0, 18.0, st)
+            ic_line(mut c, s, 9.0, 9.0, 15.0, 15.0, st)
+            ic_line(mut c, s, 15.0, 9.0, 9.0, 15.0, st)
+        }
+        6u64 => {
+            ic_line(mut c, s, 9.0, 5.0, 16.0, 12.0, st)
+            ic_line(mut c, s, 16.0, 12.0, 9.0, 19.0, st)
+        }
+        7u64 => {
+            ic_line(mut c, s, 15.0, 5.0, 8.0, 12.0, st)
+            ic_line(mut c, s, 8.0, 12.0, 15.0, 19.0, st)
+        }
+        8u64 => {
+            ic_line(mut c, s, 20.0, 12.0, 5.0, 12.0, st)
+            ic_line(mut c, s, 11.0, 6.0, 5.0, 12.0, st)
+            ic_line(mut c, s, 5.0, 12.0, 11.0, 18.0, st)
+        }
+        9u64 => {
+            ic_line(mut c, s, 4.0, 12.0, 19.0, 12.0, st)
+            ic_line(mut c, s, 13.0, 6.0, 19.0, 12.0, st)
+            ic_line(mut c, s, 19.0, 12.0, 13.0, 18.0, st)
+        }
+        10u64 => {
+            ic_line(mut c, s, 12.0, 20.0, 12.0, 5.0, st)
+            ic_line(mut c, s, 6.0, 11.0, 12.0, 5.0, st)
+            ic_line(mut c, s, 12.0, 5.0, 18.0, 11.0, st)
+        }
+        11u64 => {
+            ic_line(mut c, s, 12.0, 4.0, 12.0, 19.0, st)
+            ic_line(mut c, s, 6.0, 13.0, 12.0, 19.0, st)
+            ic_line(mut c, s, 12.0, 19.0, 18.0, 13.0, st)
+        }
+        12u64 => {
+            ic_line(mut c, s, 4.5, 5.0, 4.5, 19.0, st)
+            ic_line(mut c, s, 20.0, 12.0, 8.0, 12.0, st)
+            ic_line(mut c, s, 12.5, 7.5, 8.0, 12.0, st)
+            ic_line(mut c, s, 8.0, 12.0, 12.5, 16.5, st)
+        }
+        13u64 => {
+            ic_line(mut c, s, 19.5, 5.0, 19.5, 19.0, st)
+            ic_line(mut c, s, 4.0, 12.0, 16.0, 12.0, st)
+            ic_line(mut c, s, 11.5, 7.5, 16.0, 12.0, st)
+            ic_line(mut c, s, 16.0, 12.0, 11.5, 16.5, st)
+        }
+        14u64 => {
+            ic_line(mut c, s, 5.0, 4.5, 19.0, 4.5, st)
+            ic_line(mut c, s, 12.0, 20.0, 12.0, 8.0, st)
+            ic_line(mut c, s, 7.5, 12.5, 12.0, 8.0, st)
+            ic_line(mut c, s, 12.0, 8.0, 16.5, 12.5, st)
+        }
+        15u64 => {
+            ic_line(mut c, s, 5.0, 19.5, 19.0, 19.5, st)
+            ic_line(mut c, s, 12.0, 4.0, 12.0, 16.0, st)
+            ic_line(mut c, s, 7.5, 11.5, 12.0, 16.0, st)
+            ic_line(mut c, s, 12.0, 16.0, 16.5, 11.5, st)
+        }
+        16u64 => {
+            ic_line(mut c, s, 3.0, 12.0, 21.0, 12.0, st)
+            ic_line(mut c, s, 7.5, 7.5, 3.0, 12.0, st)
+            ic_line(mut c, s, 3.0, 12.0, 7.5, 16.5, st)
+            ic_line(mut c, s, 16.5, 7.5, 21.0, 12.0, st)
+            ic_line(mut c, s, 21.0, 12.0, 16.5, 16.5, st)
+        }
+        17u64 => {
+            ic_line(mut c, s, 12.0, 3.0, 12.0, 21.0, st)
+            ic_line(mut c, s, 7.5, 7.5, 12.0, 3.0, st)
+            ic_line(mut c, s, 12.0, 3.0, 16.5, 7.5, st)
+            ic_line(mut c, s, 7.5, 16.5, 12.0, 21.0, st)
+            ic_line(mut c, s, 12.0, 21.0, 16.5, 16.5, st)
+        }
+        18u64 => {
+            ic_line(mut c, s, 15.0, 4.0, 20.0, 4.0, st)
+            ic_line(mut c, s, 20.0, 4.0, 20.0, 9.0, st)
+            ic_line(mut c, s, 20.0, 4.0, 13.5, 10.5, st)
+            ic_line(mut c, s, 9.0, 20.0, 4.0, 20.0, st)
+            ic_line(mut c, s, 4.0, 20.0, 4.0, 15.0, st)
+            ic_line(mut c, s, 4.0, 20.0, 10.5, 13.5, st)
+        }
+        19u64 => {
+            ic_arc(mut c, s, 12.0, 12.0, 7.5, -0.9, 4.4, st)
+            ic_line(mut c, s, 12.0, 3.0, 12.0, 8.0, st)
+            ic_line(mut c, s, 12.0, 3.0, 8.6, 6.2, st)
+            ic_line(mut c, s, 12.0, 3.0, 15.4, 6.2, st)
+        }
+        20u64 => {
+            ic_arc(mut c, s, 12.0, 12.0, 7.5, -1.35, 0.9, st)
+            ic_line(mut c, s, 18.0, 7.4, 19.2, 10.2, st)
+            ic_line(mut c, s, 19.2, 10.2, 16.2, 10.2, st)
+            ic_arc(mut c, s, 12.0, 12.0, 7.5, 1.8, 4.05, st)
+            ic_line(mut c, s, 6.0, 16.6, 4.8, 13.8, st)
+            ic_line(mut c, s, 4.8, 13.8, 7.8, 13.8, st)
+        }
+        21u64 => {
+            ic_rect(mut c, s, 4.0, 4.0, 20.0, 20.0, st)
+            ic_line(mut c, s, 8.5, 9.5, 15.5, 9.5, st)
+            ic_line(mut c, s, 8.5, 14.5, 15.5, 14.5, st)
+        }
+        22u64 => {
+            ic_rect(mut c, s, 4.0, 4.0, 20.0, 20.0, st)
+            ic_line(mut c, s, 12.0, 4.0, 12.0, 20.0, st)
+        }
+        23u64 => {
+            ic_rect(mut c, s, 4.0, 4.0, 20.0, 20.0, st)
+            ic_line(mut c, s, 4.0, 12.0, 20.0, 12.0, st)
+        }
+        24u64 => {
+            ic_rect(mut c, s, 7.0, 3.5, 20.0, 15.0, st)
+            ic_line(mut c, s, 4.0, 8.0, 4.0, 20.0, st)
+            ic_line(mut c, s, 4.0, 20.0, 15.5, 20.0, st)
+            ic_line(mut c, s, 15.5, 20.0, 15.5, 18.5, st)
+        }
+        25u64 => {
+            ic_rect(mut c, s, 3.0, 6.0, 21.0, 19.0, st)
+            ic_line(mut c, s, 3.0, 10.0, 21.0, 10.0, st)
+            ic_line(mut c, s, 16.0, 3.0, 16.0, 8.0, st)
+            ic_line(mut c, s, 13.5, 5.5, 18.5, 5.5, st)
+        }
+        26u64 => {
+            ic_line(mut c, s, 4.0, 7.0, 9.5, 12.0, st)
+            ic_line(mut c, s, 9.5, 12.0, 4.0, 17.0, st)
+            ic_line(mut c, s, 12.0, 17.5, 20.0, 17.5, st)
+        }
+        27u64 => {
+            ic_arc(mut c, s, 12.0, 12.0, 7.5, -0.95, 4.1, st)
+            ic_line(mut c, s, 12.0, 3.0, 12.0, 11.0, st)
+        }
+        28u64 => {
+            ic_arc(mut c, s, 12.0, 12.0, 3.0, 0.0, 6.283185307, st)
+            let i = 0u64
+            while i < 8u64 {
+                let a = 0.785398163 * i.to_f32()
+                let co = std.f32.cos(a)
+                let si = std.f32.sin(a)
+                c.line(ui.canvas.Pt.new((12.0 + 6.1 * co) * s, (12.0 + 6.1 * si) * s),
+                    ui.canvas.Pt.new((12.0 + 8.6 * co) * s, (12.0 + 8.6 * si) * s), st)
+                i += 1u64
+            }
+        }
+        30u64 => {
+            ic_rect(mut c, s, 5.0, 5.5, 19.0, 21.0, st)
+            ic_line(mut c, s, 9.0, 3.0, 15.0, 3.0, st)
+            ic_line(mut c, s, 9.0, 3.0, 9.0, 5.5, st)
+            ic_line(mut c, s, 15.0, 3.0, 15.0, 5.5, st)
+            ic_line(mut c, s, 9.0, 11.0, 15.0, 11.0, thin)
+            ic_line(mut c, s, 9.0, 15.0, 15.0, 15.0, thin)
+        }
+        31u64 => {
+            ic_arc(mut c, s, 10.5, 10.5, 6.0, 0.0, 6.283185307, st)
+            ic_line(mut c, s, 15.0, 15.0, 20.0, 20.0, st)
+        }
+        32u64 => {
+            ic_line(mut c, s, 4.0, 7.0, 20.0, 7.0, st)
+            ic_line(mut c, s, 9.0, 7.0, 9.5, 4.0, st)
+            ic_line(mut c, s, 9.5, 4.0, 14.5, 4.0, st)
+            ic_line(mut c, s, 14.5, 4.0, 15.0, 7.0, st)
+            ic_line(mut c, s, 6.0, 7.0, 7.0, 20.0, st)
+            ic_line(mut c, s, 7.0, 20.0, 17.0, 20.0, st)
+            ic_line(mut c, s, 17.0, 20.0, 18.0, 7.0, st)
+            ic_line(mut c, s, 10.0, 11.0, 10.0, 16.5, thin)
+            ic_line(mut c, s, 14.0, 11.0, 14.0, 16.5, thin)
+        }
+        33u64 => {
+            ic_arc(mut c, s, 12.0, 12.0, 8.5, -0.2, 4.45, st)
+            ic_dot(mut c, s, 8.0, 9.0, 1.15, ink)
+            ic_dot(mut c, s, 12.0, 7.0, 1.15, ink)
+            ic_dot(mut c, s, 16.0, 9.5, 1.15, ink)
+            ic_dot(mut c, s, 14.5, 15.5, 1.15, ink)
+            ic_arc(mut c, s, 8.5, 15.0, 1.8, 0.0, 6.283185307, thin)
+        }
+        34u64 => {
+            ic_rect(mut c, s, 3.0, 4.5, 21.0, 19.5, st)
+            ic_line(mut c, s, 14.5, 4.5, 14.5, 19.5, st)
+        }
+        35u64 => {
+            ic_rect(mut c, s, 3.0, 4.5, 21.0, 19.5, st)
+            ic_line(mut c, s, 9.5, 4.5, 9.5, 19.5, st)
+        }
+        36u64 => {
+            ic_dot(mut c, s, 12.0, 12.0, 1.3, ink)
+            ic_arc(mut c, s, 12.0, 12.0, 4.2, -0.65, 0.65, st)
+            ic_arc(mut c, s, 12.0, 12.0, 4.2, 2.49, 3.79, st)
+            ic_arc(mut c, s, 12.0, 12.0, 7.4, -0.72, 0.72, st)
+            ic_arc(mut c, s, 12.0, 12.0, 7.4, 2.42, 3.86, st)
+        }
+        37u64 => {
+            ic_line(mut c, s, 4.0, 6.0, 15.0, 6.0, st)
+            ic_line(mut c, s, 9.5, 6.0, 9.5, 19.0, st)
+            ic_line(mut c, s, 6.5, 19.0, 12.5, 19.0, st)
+            ic_line(mut c, s, 18.5, 11.0, 15.0, 19.0, thin)
+            ic_line(mut c, s, 18.5, 11.0, 22.0, 19.0, thin)
+            ic_line(mut c, s, 16.2, 16.0, 20.8, 16.0, thin)
+        }
+        38u64 => {
+            ic_line(mut c, s, 3.5, 6.0, 13.0, 6.0, st)
+            ic_line(mut c, s, 8.2, 6.0, 8.2, 18.5, st)
+            ic_line(mut c, s, 5.5, 18.5, 11.0, 18.5, st)
+            ic_line(mut c, s, 18.0, 11.0, 18.0, 4.5, st)
+            ic_line(mut c, s, 14.8, 7.7, 18.0, 4.5, st)
+            ic_line(mut c, s, 18.0, 4.5, 21.2, 7.7, st)
+        }
+        39u64 => {
+            ic_line(mut c, s, 3.5, 6.0, 13.0, 6.0, st)
+            ic_line(mut c, s, 8.2, 6.0, 8.2, 18.5, st)
+            ic_line(mut c, s, 5.5, 18.5, 11.0, 18.5, st)
+            ic_line(mut c, s, 18.0, 4.5, 18.0, 11.0, st)
+            ic_line(mut c, s, 14.8, 7.7, 18.0, 11.0, st)
+            ic_line(mut c, s, 18.0, 11.0, 21.2, 7.7, st)
+        }
+        40u64 => {
+            ic_rect(mut c, s, 2.5, 6.0, 21.5, 18.5, st)
+            ic_line(mut c, s, 6.0, 9.5, 6.4, 9.5, thin)
+            ic_line(mut c, s, 10.0, 9.5, 10.4, 9.5, thin)
+            ic_line(mut c, s, 14.0, 9.5, 14.4, 9.5, thin)
+            ic_line(mut c, s, 18.0, 9.5, 18.4, 9.5, thin)
+            ic_line(mut c, s, 6.5, 12.8, 6.9, 12.8, thin)
+            ic_line(mut c, s, 10.0, 12.8, 10.4, 12.8, thin)
+            ic_line(mut c, s, 14.0, 12.8, 14.4, 12.8, thin)
+            ic_line(mut c, s, 17.6, 12.8, 18.0, 12.8, thin)
+            ic_line(mut c, s, 8.0, 15.5, 16.0, 15.5, thin)
+        }
+        41u64 => {
+            ic_arc(mut c, s, 12.0, 12.0, 8.0, 0.0, 6.283185307, st)
+            ic_half_disc(mut c, s, 12.0, 12.0, 7.4, ink)
+        }
+        42u64 => {
+            ic_arc(mut c, s, 12.0, 12.0, 8.0, 0.0, 6.283185307, st)
+            ic_dot(mut c, s, 12.0, 8.2, 1.0, ink)
+            ic_line(mut c, s, 12.0, 11.5, 12.0, 16.5, st)
+        }
+        43u64 => {
+            ic_line(mut c, s, 5.0, 12.5, 10.0, 17.5, st)
+            ic_line(mut c, s, 10.0, 17.5, 19.0, 7.5, st)
+        }
+        44u64 => {
+            ic_arc(mut c, s, 12.0, 12.0, 8.0, 0.0, 6.283185307, st)
+            ic_line(mut c, s, 8.0, 12.5, 11.0, 15.5, st)
+            ic_line(mut c, s, 11.0, 15.5, 16.0, 9.5, st)
+        }
+        45u64 => {
+            ic_line(mut c, s, 12.0, 3.5, 21.0, 19.5, st)
+            ic_line(mut c, s, 21.0, 19.5, 3.0, 19.5, st)
+            ic_line(mut c, s, 3.0, 19.5, 12.0, 3.5, st)
+            ic_line(mut c, s, 12.0, 9.0, 12.0, 14.0, st)
+            ic_dot(mut c, s, 12.0, 17.0, 1.0, ink)
+        }
+        46u64 => {
+            ic_line(mut c, s, 13.0, 2.5, 4.0, 13.5, st)
+            ic_line(mut c, s, 4.0, 13.5, 11.0, 13.5, st)
+            ic_line(mut c, s, 11.0, 13.5, 10.0, 21.5, st)
+            ic_line(mut c, s, 10.0, 21.5, 20.0, 10.5, st)
+            ic_line(mut c, s, 20.0, 10.5, 13.0, 10.5, st)
+            ic_line(mut c, s, 13.0, 10.5, 13.0, 2.5, st)
+        }
+        47u64 => {
+            ic_rect(mut c, s, 5.0, 11.0, 19.0, 21.0, st)
+            ic_arc(mut c, s, 12.0, 11.0, 4.5, 3.141592654, 6.283185307, st)
+            ic_line(mut c, s, 7.5, 11.0, 7.5, 8.0, st)
+            ic_line(mut c, s, 16.5, 11.0, 16.5, 8.0, st)
+            ic_dot(mut c, s, 12.0, 15.5, 1.2, ink)
+            ic_line(mut c, s, 12.0, 16.4, 12.0, 18.0, thin)
+        }
+        48u64 => {
+            ic_line(mut c, s, 20.0, 5.0, 20.0, 14.5, st)
+            ic_line(mut c, s, 20.0, 14.5, 6.0, 14.5, st)
+            ic_line(mut c, s, 10.0, 10.5, 6.0, 14.5, st)
+            ic_line(mut c, s, 6.0, 14.5, 10.0, 18.5, st)
+        }
+        49u64 => {
+            ic_rect(mut c, s, 8.5, 8.5, 15.5, 15.5, st)
+            ic_arc(mut c, s, 7.0, 7.0, 2.0, 1.570796327, 4.71238898, st)
+            ic_line(mut c, s, 8.5, 7.0, 8.5, 8.5, st)
+            ic_arc(mut c, s, 17.0, 7.0, 2.0, 3.0, 6.283185307, st)
+            ic_line(mut c, s, 17.0, 8.5, 15.5, 8.5, st)
+            ic_arc(mut c, s, 17.0, 17.0, 2.0, 0.0, 3.141592654, st)
+            ic_line(mut c, s, 15.5, 15.5, 15.5, 17.0, st)
+            ic_arc(mut c, s, 7.0, 17.0, 2.0, 3.141592654, 6.283185307, st)
+            ic_line(mut c, s, 8.5, 15.5, 7.0, 15.5, st)
+        }
+        50u64 => {
+            ic_line(mut c, s, 4.0, 6.0, 20.0, 6.0, st)
+            ic_line(mut c, s, 4.0, 12.0, 20.0, 12.0, st)
+            ic_line(mut c, s, 4.0, 18.0, 20.0, 18.0, st)
+            ic_dot(mut c, s, 8.5, 6.0, 1.6, ink)
+            ic_dot(mut c, s, 15.5, 12.0, 1.6, ink)
+            ic_dot(mut c, s, 10.5, 18.0, 1.6, ink)
+        }
+        _ => {
+            ic_line(mut c, s, 12.0, 4.0, 20.0, 12.0, st)
+            ic_line(mut c, s, 20.0, 12.0, 12.0, 20.0, st)
+            ic_line(mut c, s, 12.0, 20.0, 4.0, 12.0, st)
+            ic_line(mut c, s, 4.0, 12.0, 12.0, 4.0, st)
+        }
+    }
+}
+
 priv fn ch_symbol(
     mut v: ui.View<BtMsg>,
     symbol: str,
     box_pt: f32,
-    pt_size: f32,
+    _pt_size: f32,
     ink: ui.Color,
     overlay: bool = true,
-    hover: Option<ui.Color> = .None,
+    _hover: Option<ui.Color> = .None,
 ) {
-    if std.os.target() is .MacOs | .Windows {
-        v.icon_styled("ic", symbol, ui.Size { w: box_pt, h: box_pt }, ui.IconSpec {
-            kind: .Symbol, weight: 1u8, pt_size, tint: .StyleInk, overlay,
-        }, v.style(ui.Style { color: .Some(ink), hover_color: hover, inherit_hover: true }))
-    } else {
-        // Keep icon-only actions legible on hosts without a symbols atlas.
-        let glyph: str = match symbol {
-            "plus" | "plus.square.on.square" | "plus.rectangle.on.rectangle" => "+",
-            "gearshape" => "⚙",
-            "xmark" | "xmark.square" | "xmark.rectangle" => "×",
-            "magnifyingglass" => "⌕",
-            "arrow.clockwise" => "↻",
-            "checkmark.circle.fill" | "checkmark" => "✓",
-            "exclamationmark.triangle.fill" => "!",
-            "info.circle.fill" => "i",
-            "return" => "↩",
-            "command" | "keyboard" => "⌘",
-            "textformat" | "textformat.size" | "textformat.size.larger" | "textformat.size.smaller" => "A",
-            "terminal" => ">",
-            "doc.on.clipboard" => "▤",
-            "power" => "⏻",
-            "circle.lefthalf.filled" => "◐",
-            "slider.horizontal.3" => "≡",
-            "arrow.right" | "arrow.right.to.line" => "→",
-            "arrow.left" | "arrow.left.to.line" => "←",
-            "arrow.up" | "arrow.up.to.line" | "chevron.up" => "↑",
-            "arrow.down" | "arrow.down.to.line" | "chevron.down" => "↓",
-            "arrow.left.and.right" => "↔",
-            "arrow.up.and.down" => "↕",
-            "square.split.2x1" | "rectangle.split.2x1" => "◫",
-            "square.split.1x2" | "rectangle.split.1x2" => "⊟",
-            "equal.square" => "=",
-            "doc.on.doc" | "rectangle.stack" => "▣",
-            "arrow.up.left.and.arrow.down.right" => "⤢",
-            "macwindow.badge.plus" => "⊞",
-            "trash" => "⌫",
-            "chevron.left" => "‹",
-            "chevron.right" => "›",
-            "paintpalette" => "◈",
-            "sidebar.right" => "▥",
-            "antenna.radiowaves.left.and.right" => "((•))",
-            "arrow.triangle.2.circlepath" => "↻",
-            "bolt.fill" => "⚡",
-            "lock.fill" => "🔒",
-            _ => "◇",
-        }
-        // Linux and Windows truncate single-line runs wider than boxes past 20 pt, so scale large
-        // fallback glyphs down to stay comfortably inside the box.
-        let fallback_size = if box_pt > 20.0 { std.f32.min(pt_size, box_pt * 0.64) } else { pt_size }
-        v.text_box("ic", glyph, .Fixed { pt: box_pt }, .Fixed { pt: box_pt }, v.style(ui.Style {
-            font: ui.Font.aligned(fallback_size, ui.FACE_MEDIUM, .Center),
-            color: .Some(ink), hover_color: hover, inherit_hover: true, text_trim: .Cap,
-        }))
-    }
+    let code = ch_icon_code(symbol)
+    let box = std.f32.max(4.0, box_pt)
+    let hi = _hover ?? ink
+    let style = v.style(ui.Style { overlay, color: .Some(ink), hover_color: .Some(hi), inherit_hover: true })
+    v.canvas_static_styled("ic", ui.Size { w: box, h: box }, style, |mut c| {
+        ch_paint_icon(mut c, code, box, ink)
+    })
     v.decorative()
 }
 
@@ -1040,7 +1426,7 @@ priv fn ch_shadow_box(
     ui.Box {
         w: .Fixed { pt: width }, h: height, pad: ui.Insets.all(SHEET_CONTOUR_PT),
         style: v.style(ui.Style {
-            corners: .Squircle, radius: SHEET_RADIUS_PT,
+            corners: .Rounded, radius: SHEET_RADIUS_PT,
             border: .Some(shade(if pal.is_dark { 0.60 } else { 0.20 })), border_w: SHEET_CONTOUR_PT,
             shadow_blur: 56.0, shadow_dy: 20.0,
             shadow_alpha: if pal.is_dark { 0.58 } else { 0.24 },
@@ -1048,26 +1434,14 @@ priv fn ch_shadow_box(
     }
 }
 
-/// Frosted sheet with an optional tinted base (used by the light Settings sidebar). Dark sheets add
-/// a crisp half-point top-lit glass rim with zero interior glow or wash.
+/// Flat obsidian sheet: no blur, no glow, one hairline border. The same plane on every host keeps
+/// type crisp and lets the warm surface ladder do the elevation work.
 priv fn ch_sheet_style_with(mut v: ui.View<BtMsg>, pal: ChPalette, fill: ui.Color) -> ui.StyleId {
-    let sheet = ui.Style {
-        overlay: true, blocks_input: true, clip_children: true, frost: 1.0,
-        bg: .Some(fill),
-        corners: .Squircle, radius: SHEET_RADIUS_PT - SHEET_CONTOUR_PT,
-    }
-    if !pal.is_dark { return v.style(sheet) }
-    if std.os.target() is .Windows {
-        // Keep dark sheets as opaque flat quads on Windows so D3D12 ClearType 3x1 stays active.
-        return v.style(ui.Style {
-            border: .Some(ch_white(0.055)), border_w: 0.5,
-            ..sheet
-        })
-    }
     v.style(ui.Style {
-        glass: .Surface, glass_rim: .Some(SHEET_RIM),
-        border: .Some(ch_white(0.055)), border_w: 0.5,
-        ..sheet
+        overlay: true, blocks_input: true, clip_children: true, frost: 0.0,
+        bg: .Some(fill),
+        corners: .Rounded, radius: SHEET_RADIUS_PT - SHEET_CONTOUR_PT,
+        border: .Some(if pal.is_dark { ch_white(0.10) } else { shade(0.16) }), border_w: SHEET_CONTOUR_PT,
     })
 }
 
@@ -1115,7 +1489,7 @@ priv fn ch_bar_button(
     let id = v.scope_id().child(key)
     v.row(key, ui.Box {
         w: .Fixed { pt: size }, h: .Fixed { pt: size }, align: .Center, justify: .Center,
-        style: v.style(ui.Style { corners: .Circle, focus_for: id, ..press_fills(pal, ground, .Idle) }),
+        style: v.style(ui.Style { corners: .Rounded, radius: 4.0, focus_for: id, ..press_fills(pal, ground, .Idle) }),
     }) { mut v =>
         v.on_click(move msg)
         v.describe_label(label)
@@ -1142,7 +1516,7 @@ priv fn bar_metrics(m: BtWinModel) -> BarMetrics {
     let right_cap = ch_has_right_caption(m)
     let pill_height: f32 = if m.is_quick || right_cap { 28.0 } else { 32.0 }
     let compact = width_known(m) && m.win_w < BAR_COMPACT_WIDTH_PT
-    let buttons: f32 = if compact { 1.0 } else { 3.0 }
+    let buttons: f32 = if compact { 1.0 } else { 4.0 }
     let left_padding = if !right_cap && m.top_inset > 0.0 && !m.is_quick {
         TRAFFIC_LIGHT_PADDING_PT
     } else {
@@ -1186,46 +1560,44 @@ priv fn bar_track_border(pal: ChPalette, tone: BarTone) -> ui.Color {
 
 priv fn ch_draw_bar_actions(mut v: ui.View<BtMsg>, pal: ChPalette, bar: BarMetrics, tone: BarTone) {
     let ground = bar_ground(pal, 0.72)
-    let face = if tone is .Quiet { tinted(pal, ground, 0.018, 0.022) } else { bar_track_fill(pal) }
+    let face = ground
     let ink = if tone is .Quiet { ch_muted(pal) } else { bar_ink(pal) }
-    let size = bar.pill_height - 2.0 * ACTION_INSET_PT
+    let size = bar.pill_height - 4.0
     v.row("bt_bar_actions", ui.Box {
         w: .Fixed { pt: bar.actions_width }, h: .Fixed { pt: bar.pill_height }, align: .Center,
-        gap: 2.0 * ACTION_INSET_PT, pad: ui.Insets.all(ACTION_INSET_PT),
-        style: v.style(ui.Style {
-            corners: .Capsule, bg: .Some(face),
-            border: .Some(bar_track_border(pal, tone)), border_w: HAIRLINE_PT,
-        }),
+        justify: .End, gap: 1.0, pad: ui.Insets.xy(2.0, 2.0),
+        style: v.style(ui.Style { clip_children: true }),
     }) { mut v =>
         ch_bar_button(mut v, "new_tab", pal, "plus", "New Tab", .NewTab, size, 12.5, face, ink)
         if !bar.compact {
-            ch_bar_button(mut v, "command_palette", pal, "command", "Command Palette", .OpenPalette, size, 12.5, face, ink)
-            ch_bar_button(mut v, "open_settings", pal, "gearshape", "Open Settings", .OpenSettings, size, 13.0, face, ink)
+            ch_bar_button(mut v, "toggle_sidebar", pal, "sidebar.left", "Toggle Tab Sidebar", .ToggleSidebar, size, 12.0, face, ink)
+            ch_bar_button(mut v, "command_palette", pal, "magnifyingglass", "Command Palette", .OpenPalette, size, 12.5, face, ink)
+            ch_bar_button(mut v, "open_settings", pal, "sliders.horizontal.3", "Open Settings", .OpenSettings, size, 13.0, face, ink)
         }
     }
 }
 
 /// Compact brand mark: ember-tinted rounded square carrying the terminal-prompt glyph `>▮`.
 priv fn ch_draw_brand_mark(mut v: ui.View<BtMsg>, pal: ChPalette, size: f32) {
+    let ink: ui.Color = ch_bg(pal, 1.0)
     v.row("brand_mark", ui.Box {
         w: .Fixed { pt: size }, h: .Fixed { pt: size }, align: .Center, justify: .Center, gap: 1.0,
         style: v.style(ui.Style {
-            corners: .Squircle, radius: 6.0,
-            bg: .Some(ch_accent(pal, if pal.is_dark { 0.18 } else { 0.12 })),
-            border: .Some(ch_accent(pal, if pal.is_dark { 0.55 } else { 0.45 })), border_w: HAIRLINE_PT,
+            corners: .Rounded, radius: 4.0,
+            bg: .Some(ch_accent(pal, 1.0)),
         }),
     }) { mut v =>
         v.decorative()
-        ch_symbol(mut v, "chevron.right", size * 0.70, size * 0.64, ch_accent(pal, 1.0), false)
+        ch_symbol(mut v, "chevron.right", size * 0.70, size * 0.64, ink, false)
         v.rect("cursor", ui.Box {
             w: .Fixed { pt: size * 0.16 }, h: .Fixed { pt: size * 0.46 },
-            style: v.style(ui.Style { corners: .Rounded, radius: 1.5, bg: .Some(ch_accent(pal, 1.0)) }),
+            style: v.style(ui.Style { corners: .Rounded, radius: 1.0, bg: .Some(ink) }),
         })
     }
 }
 
-/// Single-tab title, optically centered across the full window width using symmetric side guards
-/// that clear both the traffic lights and the trailing action cluster.
+/// Single-tab title, flush left like native desktop chrome: brand tile, tracked wordmark, hairline,
+/// then the live tab title. The open middle of the bar stays available for window dragging.
 priv fn draw_bar_title(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v: ui.View<BtMsg>) {
     let raw_label: str = if m.ws.tabs.len() == 1u64 {
         bt_tab_label(m, m.ws.tabs[0u64], 0u64)
@@ -1234,35 +1606,7 @@ priv fn draw_bar_title(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v: ui
     }
     let right_used = bar.actions_width + bar.right_padding
     let known = width_known(m)
-    if ch_has_right_caption(m) {
-        // Left-align on Windows so the title matches native Win11 chrome and stays legible beside
-        // the wide trailing caption-button strip, leaving the open middle for window dragging.
-        let lead_pad: f32 = 4.0
-        let room = m.win_w - bar.left_padding - lead_pad - right_used - BAR_GAP_PT
-        let shown: str = if !known {
-            raw_label
-        } else if room >= dm_TITLE_CHAR_EST_PT * 4.0 {
-            ui.tokens.fit(raw_label, (room / dm_TITLE_CHAR_EST_PT).to_u64(), .Right)
-        } else {
-            ""
-        }
-        if shown.is_empty() {
-            v.spacer("bt_title_gap", .Fill, .Fixed { pt: 1.0 })
-            return
-        }
-        v.spacer("bt_title_lead", .Fixed { pt: lead_pad }, .Fixed { pt: 1.0 })
-        ch_draw_brand_mark(mut v, pal, 20.0)
-        v.spacer("bt_brand_gap", .Fixed { pt: 7.0 }, .Fixed { pt: 1.0 })
-        v.text_box("bt_title", shown, .Fill, .Hug, v.style(ui.Style {
-            color: .Some(if pal.focused { ch_quiet(pal) } else { ch_muted(pal) }),
-            font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Left),
-            text_align: .Some(.Left), text_trim: .Cap,
-        }))
-        v.spacer("bt_title_trail", .Fixed { pt: BAR_GAP_PT }, .Fixed { pt: 1.0 })
-        return
-    }
-    let guard = std.f32.max(bar.left_padding, right_used) + BAR_GAP_PT
-    let room = m.win_w - 2.0 * guard
+    let room = if known { m.win_w - bar.left_padding - right_used - BAR_GAP_PT - 92.0 } else { 400.0 }
     let shown: str = if !known {
         raw_label
     } else if room >= dm_TITLE_CHAR_EST_PT * 4.0 {
@@ -1274,21 +1618,49 @@ priv fn draw_bar_title(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v: ui
         v.spacer("bt_title_gap", .Fill, .Fixed { pt: 1.0 })
         return
     }
-    if known {
-        v.spacer("bt_title_lead", .Fixed { pt: guard - bar.left_padding }, .Fixed { pt: 1.0 })
+    if ch_has_right_caption(m) {
+        v.spacer("bt_title_lead", .Fixed { pt: 4.0 }, .Fixed { pt: 1.0 })
+        ch_draw_brand_mark(mut v, pal, 18.0)
+        v.spacer("bt_brand_gap", .Fixed { pt: 8.0 }, .Fixed { pt: 1.0 })
+        v.text("wordmark", "ANTYAM", v.style(ui.Style {
+            color: .Some(ch_ink(pal)),
+            font: ui.Font { size_pt: 8.5, face: ui.FACE_SEMIBOLD, letter_spacing: 1.6 },
+        }))
+        v.spacer("bt_word_gap", .Fixed { pt: 10.0 }, .Fixed { pt: 1.0 })
+        v.rect("bt_title_rule", ui.Box {
+            w: .Fixed { pt: 0.5 }, h: .Fixed { pt: 12.0 },
+            style: v.style(ui.Style { bg: .Some(ch_line(pal, 0.20)) }),
+        })
+        v.decorative()
+        v.spacer("bt_rule_gap", .Fixed { pt: 10.0 }, .Fixed { pt: 1.0 })
+        v.text_box("bt_title", shown, .Fill, .Hug, v.style(ui.Style {
+            color: .Some(if pal.focused { ch_quiet(pal) } else { ch_muted(pal) }),
+            font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Left),
+            text_align: .Some(.Left), text_trim: .Cap,
+        }))
+        v.spacer("bt_title_trail", .Fixed { pt: BAR_GAP_PT }, .Fixed { pt: 1.0 })
+        return
     }
-    v.row("bt_title_group", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
-        ch_draw_brand_mark(mut v, pal, 22.0)
+    v.row("bt_title_group", ui.Box {
+        w: .Fill, h: .Fill, align: .Center, justify: .Start, gap: 9.0,
+        pad: ui.Insets { left: 2.0, top: 0.0, right: 0.0, bottom: 0.0 },
+    }) { mut v =>
+        ch_draw_brand_mark(mut v, pal, 20.0)
+        v.text("wordmark", "ANTYAM", v.style(ui.Style {
+            color: .Some(ch_ink(pal)),
+            font: ui.Font { size_pt: 9.0, face: ui.FACE_SEMIBOLD, letter_spacing: 1.6 },
+        }))
+        v.rect("slash", ui.Box {
+            w: .Fixed { pt: 0.5 }, h: .Fixed { pt: 12.0 },
+            style: v.style(ui.Style { bg: .Some(ch_line(pal, 0.22)) }),
+        })
+        v.decorative()
         v.text_box("bt_title", shown, .Hug, .Hug, v.style(ui.Style {
             color: .Some(if pal.focused { ch_quiet(pal) } else { ch_muted(pal) }),
-            font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center),
-            text_align: .Some(.Center), text_trim: .Cap,
+            font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Left),
+            text_align: .Some(.Left), text_trim: .Cap,
         }))
-    }
-    if known {
-        v.spacer("bt_title_trail", .Fixed { pt: guard - right_used }, .Fixed { pt: 1.0 })
-    } else {
-        v.spacer("bt_title_trail", .Fixed { pt: BAR_GAP_PT }, .Fixed { pt: 1.0 })
+        v.spacer("bt_title_open", .Fill, .Fixed { pt: 1.0 })
     }
 }
 
@@ -1302,18 +1674,9 @@ priv fn bt_draw_tab_bar(m: BtWinModel, pal: ChPalette, bar_h: f32, mut v: ui.Vie
     let tab_count: u64 = m.ws.tabs.len()
     let bar = bar_metrics(m)
     let bar_bg: ui.Color = ground_fill(m, pal)
-    let bar_style: ui.Style = if pal.translucent {
-        ui.Style { bg: .Some(bar_bg), clip_children: true }
-    } else {
-        let tinted_top: ui.Color = ui.Color.over_srgb(bar_bg, ch_accent(pal, 1.0), if pal.is_dark { 0.075 } else { 0.045 })
-        ui.Style {
-            bg: .Some(bar_bg), clip_children: true,
-            gradient: .Some(ui.Gradient { from: tinted_top, to: bar_bg, vertical: true, rim_alpha: 0.0 }),
-        }
-    }
     v.stack("bt_bar_wrap", ui.Box {
         w: .Fill, h: .Fixed { pt: bar_h },
-        style: v.style(bar_style),
+        style: v.style(ui.Style { bg: .Some(bar_bg), clip_children: true }),
     }) { mut v =>
         v.row("bt_bar", ui.Box {
             w: .Fill, h: .Fill, align: .Center,
@@ -1341,10 +1704,9 @@ priv fn bt_draw_tab_bar(m: BtWinModel, pal: ChPalette, bar_h: f32, mut v: ui.Vie
                     draw_progress_bar(mut v, "bt_bar_prog", ui.Color.clear(), progress_color(pal, prog.state), prog, m.win_w)
                 }
             }
-            // Split dividers need an edge to land on; a single pane flows into the bar.
-            let line = if shows_split(m) { divider_color(pal) } else { ui.Color.clear() }
+            // A single hairline anchors the command bar to the terminal canvas.
             v.rect("bt_bar_line", ui.Box {
-                h: .Fixed { pt: HAIRLINE_PT }, style: v.style(ui.Style { bg: .Some(line) }),
+                h: .Fixed { pt: HAIRLINE_PT }, style: v.style(ui.Style { bg: .Some(divider_color(pal)) }),
             })
             v.decorative()
         }
@@ -1482,57 +1844,51 @@ priv fn draw_tab_overflow_button(
     }
 }
 
+/// Maps a pointer x during a tab drag to the tab slot under it, using the same visible tab window
+/// the strip draws. Returns `.None` when the window is too narrow or there is nothing to reorder.
+priv fn bt_tab_drag_target(m: BtWinModel, x: f32) -> Option<u64> {
+    let n = m.ws.tabs.len()
+    if n <= 1u64 || !width_known(m) || !std.f32.is_finite(x) { return .None }
+    let bar = bar_metrics(m)
+    let right_used = bar.actions_width + bar.right_padding
+    let strip_width = std.f32.max(0.0, m.win_w - bar.left_padding - right_used - bar.drag_gap)
+    let window = tab_strip_window(n, m.ws.active, strip_width)
+    if window.tab_width <= 0.0 || window.end <= window.start { return .None }
+    let lead = bar.left_padding
+    if window.start > 0 { lead += TAB_OVERFLOW_BUTTON_PT + TAB_SEPARATOR_GAP_PT }
+    let stride = window.tab_width + TAB_SLOT_GAP_PT
+    let rel = (x - lead) / stride
+    let raw = if rel < 0.0 { 0u64 } else { rel.to_u64() }
+    let slot = std.num.min<u64>(raw, window.end - window.start - 1u64)
+    .Some(window.start + slot)
+}
+
 priv fn bt_draw_tab_strip(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v: ui.View<BtMsg>) {
     let tab_count = m.ws.tabs.len()
     let ground = bar_ground(pal, 0.72)
-    let track_fill = bar_track_fill(pal)
     let known_width = width_known(m)
     let right_cap = ch_has_right_caption(m)
     let right_used = bar.actions_width + bar.right_padding
     let strip_width = std.f32.max(0.0, m.win_w - bar.left_padding - right_used - bar.drag_gap)
-    let inner_width = std.f32.max(0.0, strip_width - 2.0 * TAB_TRACK_PAD_PT)
+    let inner_width = strip_width
     let window = if known_width {
         tab_strip_window(tab_count, m.ws.active, inner_width)
     } else {
         TabWindow { start: 0, end: tab_count, tab_width: CH_TAB_MAX_W_PT }
     }
-    let track_w = std.f32.min(strip_width, tab_run_width(window, tab_count) + 2.0 * TAB_TRACK_PAD_PT)
-    // Center the segmented tab island across the full window whenever both side guards stay clear
-    // (on Windows, keep tabs anchored to the left beside the open drag region).
-    let guard = std.f32.max(bar.left_padding, right_used) + BAR_GAP_PT
-    if !right_cap && known_width && track_w <= m.win_w - 2.0 * guard {
-        let lead = std.f32.floor((m.win_w - track_w) * 0.5 - bar.left_padding)
-        if lead > 0.0 {
-            v.rect("bar_lead", ui.Box { w: .Fixed { pt: lead }, h: .Fixed { pt: 1.0 } })
-            v.decorative()
-        }
-    }
+    let track_w = std.f32.min(strip_width, tab_run_width(window, tab_count))
     let tab_w = window.tab_width
-    let tab_h = std.f32.max(1.0, bar.pill_height - 2.0 * TAB_TRACK_PAD_PT)
+    let bar_total_h: f32 = if m.is_quick { CH_QUICK_TABBAR_H_PT } else if right_cap { BT_WIN_TABBAR_H_PT } else { BT_TABBAR_H_PT }
+    let tab_h = std.f32.max(1.0, bar_total_h)
     let label_room = tab_w - 2.0 * (TAB_ACCESSORY_PT + 2.0 * TAB_ACCESSORY_GAP_PT)
     let label_chars = (ch_clamp_f32(label_room, 7.0, CH_TAB_MAX_W_PT) / 7.0).to_u64()
-    let active_fill = if pal.is_dark {
-        tinted(pal, ground, if pal.focused { 0.125 } else { 0.075 }, 0.0)
-    } else if pal.focused {
-        ch_white(if pal.translucent { 0.92 } else { 1.0 })
-    } else {
-        ch_white(if pal.translucent { 0.72 } else { 0.78 })
-    }
-    let active_hover = if pal.is_dark {
-        tinted(pal, ground, 0.15, 0.0)
-    } else {
-        ch_white(1.0)
-    }
-    let idle_hover = tinted(pal, track_fill, 0.045, 0.04)
-    let rim_scale: f32 = if pal.focused { 1.0 } else { 0.5 }
+    let active_hover = tinted(pal, ground, 0.07, 0.05)
+    let idle_hover = tinted(pal, ground, 0.04, 0.035)
     v.row("bt_tabs", ui.Box {
         w: if known_width { .Fixed { pt: track_w } } else { .Fill },
-        h: .Fixed { pt: bar.pill_height }, gap: TAB_SEPARATOR_GAP_PT, align: .Center,
-        pad: ui.Insets.all(TAB_TRACK_PAD_PT),
-        style: v.style(ui.Style {
-            corners: .Capsule, clip_children: true,
-            bg: .Some(track_fill), border: .Some(bar_track_border(pal, .Active)), border_w: HAIRLINE_PT,
-        }),
+        h: .Fixed { pt: bar_total_h }, gap: TAB_SEPARATOR_GAP_PT, align: .Center,
+        pad: ui.Insets.xy(0.0, 0.0),
+        style: v.style(ui.Style { clip_children: true }),
     }) { mut v =>
         if window.start > 0 {
             let badge = overflow_badge_for(m.ws.tabs.view_of(), 0, window.start)
@@ -1545,8 +1901,7 @@ priv fn bt_draw_tab_strip(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v:
             let is_hovered = v.hover_within(tab_id)
             let highlighted = is_active || is_hovered
             if i > window.start {
-                // Keep the separator slot fixed-width and toggle only its fill so hovering never shifts tabs.
-                let line = if highlighted || previous_highlighted { ui.Color.clear() } else { rim_color(pal, 0.032, 0.14) }
+                let line = if highlighted || previous_highlighted { ui.Color.clear() } else { rim_color(pal, 0.05, 0.14) }
                 v.col_ix(i + TAB_SEPARATOR_KEY_OFFSET, ui.Box {
                     w: .Fixed { pt: TAB_SEPARATOR_WIDTH_PT },
                     h: .Fixed { pt: TAB_SEPARATOR_HEIGHT_PT },
@@ -1557,46 +1912,51 @@ priv fn bt_draw_tab_strip(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v:
             }
             previous_highlighted = highlighted
             let label = bt_tab_label(m, m.ws.tabs[i], i)
-            // The close button takes the pointer inside a hovered tab, so the tab holds this fill itself.
             let hover_fill = if is_active { active_hover } else { idle_hover }
-            let rest_fill = if is_hovered {
-                hover_fill
-            } else if is_active {
-                active_fill
-            } else {
-                ui.Color.clear()
-            }
-            let tab_style = if is_active {
-                let grad_from: ui.Color = ch_accent(pal, if pal.is_dark { 0.22 } else { 0.13 })
-                ui.Style {
-                    corners: .Capsule, clip_children: true,
-                    bg: .Some(rest_fill), hover_bg: .Some(hover_fill), pressed_bg: .Some(filled(pal, track_fill, FILL_PRESS)),
-                    gradient: .Some(ui.Gradient { from: grad_from, to: rest_fill, vertical: true, rim_alpha: 0.0 }),
-                    border: .Some(ch_accent(pal, if pal.focused { 0.55 } else { 0.24 })), border_w: HAIRLINE_PT,
-                    shadow_blur: if pal.is_dark { 0.0 } else { 6.0 },
-                    shadow_dy: if pal.is_dark { 0.0 } else { 1.0 },
-                    shadow_alpha: if pal.is_dark || !pal.focused { 0.0 } else { 0.12 },
-                }
-            } else {
-                ui.Style {
-                    corners: .Capsule, clip_children: true,
-                    bg: .Some(rest_fill), hover_bg: .Some(hover_fill), pressed_bg: .Some(filled(pal, track_fill, FILL_PRESS)),
-                }
+            let tab_style = ui.Style {
+                corners: .Rounded, radius: 4.0, clip_children: true,
+                bg: .Some(ui.Color.clear()), hover_bg: .Some(hover_fill),
+                pressed_bg: .Some(filled(pal, ground, FILL_PRESS)),
             }
             v.stack_ix(i, ui.Box {
                 w: .Fill, h: .Fixed { pt: tab_h }, max_w: CH_TAB_MAX_W_PT,
                 style: v.style(tab_style),
             }) { mut v =>
                 v.on_click(BtMsg.SelectTab(i))
+                v.on_drag(|ev| {
+                    match ev.kind {
+                        .Move => {
+                            if std.f32.abs(ev.dx) > 4.0 || std.f32.abs(ev.dy) > 4.0 {
+                                .Some(BtMsg.TabDrag { tab: i, x: ev.x, commit: false })
+                            } else { .None }
+                        }
+                        .End => {
+                            if std.f32.abs(ev.dx) > 4.0 || std.f32.abs(ev.dy) > 4.0 {
+                                .Some(BtMsg.TabDrag { tab: i, x: ev.x, commit: true })
+                            } else {
+                                .Some(BtMsg.SelectTab(i))
+                            }
+                        }
+                        _ => .None,
+                    }
+                })
                 v.describe(ch_selection(is_active), "")
                 v.describe_label(label)
+                if is_active {
+                    v.col("tab_rule_slot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+                        v.decorative()
+                        v.rect("tab_rule", ui.Box {
+                            h: .Fixed { pt: 2.0 },
+                            style: v.style(ui.Style { bg: .Some(ch_accent(pal, 1.0)) }),
+                        })
+                    }
+                }
                 v.row("tab_row", ui.Box {
                     w: .Fill, h: .Fill, gap: TAB_ACCESSORY_GAP_PT, align: .Center,
-                    pad: ui.Insets.xy(TAB_ACCESSORY_GAP_PT, 0.0),
+                    pad: ui.Insets { left: TAB_ACCESSORY_GAP_PT, top: 0.0, right: TAB_ACCESSORY_GAP_PT, bottom: 2.0 },
                 }) { mut v =>
                     let trailing_close = right_cap
                     if !trailing_close && highlighted {
-                        // Leading close button matches native macOS tabs; quiet on active, crisp on hover.
                         let close_ink = if is_hovered { ch_quiet(pal) } else { ch_muted(pal) }
                         ch_bar_button(mut v, "tab_close", pal, "xmark", "Close Tab", .CloseTab(i), TAB_ACCESSORY_PT, 8.5,
                             hover_fill, close_ink)
@@ -1612,21 +1972,18 @@ priv fn bt_draw_tab_strip(m: BtWinModel, pal: ChPalette, bar: BarMetrics, mut v:
                     v.text_box("tab_lbl", ch_truncate_utf8(label, label_chars), .Fill, .Hug, v.style(ui.Style {
                         color: .Some(if is_active && pal.focused { ch_ink(pal) } else { bar_ink(pal) }),
                         hover_color: .Some(ch_ink(pal)), inherit_hover: true, text_trim: .Cap,
-                        text_align: .Some(.Center),
-                        font: ui.Font.aligned(12.5, if is_active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, .Center),
+                        text_align: .Some(.Left),
+                        font: ui.Font.aligned(12.0, if is_active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, .Left),
                     }))
                     if trailing_close && highlighted {
-                        // Trailing close button matches native Windows tabs while keeping labels centered.
                         let close_ink = if is_hovered { ch_quiet(pal) } else { ch_muted(pal) }
                         ch_bar_button(mut v, "tab_close", pal, "xmark", "Close Tab", .CloseTab(i), TAB_ACCESSORY_PT, 8.5,
                             hover_fill, close_ink)
                     } else {
-                        // Mirror the leading accessory slot so every tab title stays optically centered.
                         v.spacer("tab_balance", .Fixed { pt: TAB_ACCESSORY_PT }, .Fixed { pt: 1.0 })
                     }
                 }
                 if tab_progress(m, m.ws.tabs[i]) is .Some(prog) {
-                    // Inset past the capsule ends, which would otherwise clip the line.
                     v.col("tab_prog_slot", ui.Box {
                         w: .Fill, h: .Fill, justify: .End, pad: ui.Insets.xy(TAB_PROGRESS_INSET_PT, 0.0),
                     }) { v =>
@@ -1855,15 +2212,10 @@ priv fn ch_keycaps(shortcut: str) -> Vec<str> {
 priv enum KeycapTone { Sheet, Card, Selected }
 
 priv fn keycap_style(mut v: ui.View<BtMsg>, pal: ChPalette, tone: KeycapTone) -> ui.StyleId {
-    let bg = match tone {
-        .Selected => if pal.is_dark { tinted(pal, ch_panel(pal), 0.135, 0.0) } else { ch_white(1.0) },
-        .Card => well_fill(pal, .Card),
-        .Sheet => well_fill(pal, .Sheet),
-    }
+    let _ = tone
     v.style(ui.Style {
-        bg: .Some(bg), corners: .Squircle, radius: 5.0,
-        border: .Some(rim_color(pal, if tone is .Selected { 0.036 } else { 0.022 }, 0.12)),
-        border_w: HAIRLINE_PT,
+        bg: .Some(ui.Color.clear()), corners: .Rounded, radius: 4.0,
+        border: .Some(rim_color(pal, 0.10, 0.20)), border_w: HAIRLINE_PT,
     })
 }
 
@@ -1957,6 +2309,8 @@ priv fn ch_command_symbol(action: BtAction) -> str {
         .NewProfile(_) => "terminal",
         .ConnectHost(_) => "antenna.radiowaves.left.and.right",
         .RunSnippet(_) => "bolt.fill",
+        .PasteHistory(_) => "doc.on.clipboard",
+        .RunLayout(_) => "rectangle.stack",
         .DuplicateTab => "plus.square.on.square",
         .ReopenClosedTab => "arrow.clockwise",
         .CloseOtherTabs => "xmark.square",
@@ -1966,7 +2320,9 @@ priv fn ch_command_symbol(action: BtAction) -> str {
         .ScrollBottom => "arrow.down.to.line",
         .ToggleReadOnly => "lock.fill",
         .ToggleFocusMode => "arrow.up.left.and.arrow.down.right",
-        .Unbound | .OpenPalette | .SendText(_) => "command",
+        .ToggleSidebar => "sidebar.left",
+        .OpenPalette => "magnifyingglass",
+        .Unbound | .SendText(_) => "command",
     }
 }
 
@@ -2082,9 +2438,13 @@ priv fn draw_theme_chip(mut v: ui.View<BtMsg>, theme: ui.terminal.Theme) {
 priv fn draw_palette_header(mut v: ui.View<BtMsg>, pal: ChPalette, category: str, i: u64, gap: f32) {
     v.row_at("section", i, ui.Box {
         h: .Fixed { pt: gap + PALETTE_HEADER_HEIGHT_PT }, align: .Center,
-        pad: ui.Insets { left: 10.0, top: gap, right: 10.0, bottom: 0.0 },
+        pad: ui.Insets { left: 12.0, top: gap, right: 10.0, bottom: 0.0 },
     }) { mut v =>
-        v.text("label", category, ch_text_style(mut v, ch_muted(pal), 11.0, ui.FACE_SEMIBOLD))
+        v.text("label", category, v.style(ui.Style {
+            color: .Some(ch_muted(pal)),
+            font: ui.Font { size_pt: 9.0, face: ui.FACE_SEMIBOLD, letter_spacing: 1.0 },
+            text_trim: .Cap,
+        }))
     }
 }
 
@@ -2101,18 +2461,19 @@ priv fn ch_palette_row(
     let selected = i == rows.selected
     let row_style = if selected {
         ui.Style {
-            corners: .Squircle, radius: 10.0, clip_children: true,
-            border: .Some(ch_accent(pal, if pal.is_dark { 0.30 } else { 0.42 })), border_w: HAIRLINE_PT,
-            ..press_fills(pal, ch_panel(pal), .Selected)
+            corners: .Rounded, radius: 4.0, clip_children: true,
+            bg: .Some(ch_accent(pal, if pal.is_dark { 0.16 } else { 0.11 })),
+            hover_bg: .Some(ch_accent(pal, if pal.is_dark { 0.20 } else { 0.15 })),
+            pressed_bg: .Some(ch_accent(pal, 0.24)),
         }
     } else {
         ui.Style {
-            corners: .Squircle, radius: 10.0, clip_children: true,
+            corners: .Rounded, radius: 4.0, clip_children: true,
             ..press_fills(pal, ch_panel(pal), .Idle)
         }
     }
     v.row_ix(i, ui.Box {
-        h: .Fixed { pt: PALETTE_ROW_HEIGHT_PT }, pad: ui.Insets.xy(10.0, 0.0), align: .Center, gap: 10.0,
+        h: .Fixed { pt: PALETTE_ROW_HEIGHT_PT }, pad: ui.Insets.xy(12.0, 0.0), align: .Center, gap: 10.0,
         style: v.style(row_style),
     }) { mut v =>
         v.on_click(BtMsg.PalettePick(i))
@@ -2140,7 +2501,7 @@ priv fn ch_palette_row(
         } else {
             v.row("lead", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
                 v.decorative()
-                ch_symbol(mut v, ch_command_symbol(entry.action), 18.0, 13.5, if selected { ch_ink(pal) } else { ch_muted(pal) })
+                ch_symbol(mut v, ch_command_symbol(entry.action), 18.0, 13.5, if selected { ch_accent(pal, 1.0) } else { ch_muted(pal) })
             }
             v.text_box("title", entry.title, .Fill, .Hug, title_style)
             if names_category {
@@ -2158,11 +2519,11 @@ priv fn ch_palette_row(
 
 priv fn ch_palette_search(mut v: ui.View<BtMsg>, pal: ChPalette, query: str, card_w: f32) {
     v.row("search", ui.Box {
-        h: .Fixed { pt: PALETTE_SEARCH_HEIGHT_PT }, align: .Center, gap: 10.0, pad: ui.Insets.xy(18.0, 0.0),
+        h: .Fixed { pt: PALETTE_SEARCH_HEIGHT_PT }, align: .Center, gap: 8.0, pad: ui.Insets.xy(20.0, 0.0),
     }) { mut v =>
-        v.row("lead", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.row("lead", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, align: .Center, justify: .Center }) { mut v =>
             v.decorative()
-            ch_symbol(mut v, "magnifyingglass", 18.0, 15.0, ch_muted(pal))
+            ch_symbol(mut v, "magnifyingglass", 17.0, 14.0, ch_accent(pal, 0.95))
         }
         let caret = ui.Box {
             w: .Fixed { pt: 1.5 }, h: .Fixed { pt: 19.0 },
@@ -2175,12 +2536,12 @@ priv fn ch_palette_search(mut v: ui.View<BtMsg>, pal: ChPalette, query: str, car
             if query.is_empty() {
                 v.rect("caret", caret)
                 v.decorative()
-                v.text("placeholder", "Search commands and themes",
-                    ch_text_style(mut v, ch_muted(pal), 16.0, ui.FACE_REGULAR))
+                v.text("placeholder", "Search commands, themes, hosts, snippets…",
+                    ch_text_style(mut v, ch_muted(pal), 15.5, ui.FACE_REGULAR))
             } else {
                 let cells = (std.f32.max(9.5, card_w - 116.0) / 9.5).to_u64()
                 v.text("query", ui.tokens.fit(query, cells, .Left),
-                    ch_text_style(mut v, ch_ink(pal), 16.0, ui.FACE_REGULAR))
+                    ch_text_style(mut v, ch_ink(pal), 15.5, ui.FACE_MEDIUM))
                 v.rect("caret", caret)
                 v.decorative()
             }
@@ -2235,7 +2596,7 @@ priv fn bt_draw_palette(
     selected: u64,
     mut v: ui.View<BtMsg>,
 ) {
-    let card_w = ch_clamp_dim(m.win_w, 580.0)
+    let card_w = ch_clamp_dim(m.win_w, 640.0)
     let min_top: f32 = std.f32.max(12.0, ch_overlay_top_pad(m))
     let top_off: f32 = if std.f32.is_finite(m.win_h) && m.win_h > 0.0 {
         std.f32.floor(ch_clamp_f32(m.win_h * 0.13, min_top, 180.0))
@@ -2306,16 +2667,15 @@ priv fn bt_draw_palette(
 
 priv fn ch_section_label(mut v: ui.View<BtMsg>, pal: ChPalette, title: str) {
     v.text_box("section", title, .Fill, .Fixed { pt: 16.0 }, v.style(ui.Style {
-        color: .Some(ch_quiet(pal)), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD), text_trim: .Cap,
-        pad: ui.Insets.xy(4.0, 0.0),
+        color: .Some(ch_muted(pal)),
+        font: ui.Font { size_pt: 9.5, face: ui.FACE_SEMIBOLD, letter_spacing: 1.55 },
+        text_trim: .Cap,
     }))
 }
 
-priv fn card_style(pal: ChPalette) -> ui.Style {
-    ui.Style {
-        bg: .Some(card_fill(pal)), corners: .Squircle, radius: 10.0,
-        border: .Some(rim_color(pal, 0.020, 0.14)), border_w: HAIRLINE_PT,
-    }
+/// Flat group: sections are separated by space and hairlines, not by rounded card boxes.
+priv fn card_style(_pal: ChPalette) -> ui.Style {
+    ui.Style { bg: .None, corners: .Rounded, radius: 0.0 }
 }
 
 priv fn ch_group_box(mut v: ui.View<BtMsg>, pal: ChPalette) -> ui.Box {
@@ -2349,19 +2709,19 @@ priv fn draw_scroll_fade(mut v: ui.View<BtMsg>, surface: ui.Color) {
 /// Rows with a `sub` line under the label are taller.
 priv fn ch_row_box(sub: str = "") -> ui.Box {
     ui.Box {
-        min_h: if sub.is_empty() { 40.0 } else { 52.0 },
-        pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 6.0), align: .Center, gap: 10.0,
+        min_h: if sub.is_empty() { 44.0 } else { 56.0 },
+        pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 8.0), align: .Center, gap: 16.0,
     }
 }
 
 priv fn ch_row_labels(mut v: ui.View<BtMsg>, pal: ChPalette, label: str, sub: str) {
-    v.col("labels", ui.Box.col(2.0)) { mut v =>
+    v.col("labels", ui.Box.col(3.0)) { mut v =>
         v.text_box("label", label, .Fill, .Hug, v.style(ui.Style {
-            color: .Some(ch_ink(pal)), font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+            color: .Some(ch_ink(pal)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM),
         }))
         if !sub.is_empty() {
             v.text_box("detail", sub, .Fill, .Hug, v.style(ui.Style {
-                color: .Some(ch_quiet(pal)), font: ui.Font.sized(11.0, ui.FACE_REGULAR),
+                color: .Some(ch_muted(pal)), font: ui.Font.sized(11.5, ui.FACE_REGULAR),
             }))
         }
     }
@@ -2377,22 +2737,22 @@ priv fn ch_settings_toggle(
     on: bool,
     msg: BtMsg,
 ) {
-    v.stack(key, ui.Box { h: .Fixed { pt: 40.0 } }) { mut v =>
+    v.stack(key, ui.Box { h: .Fixed { pt: 46.0 } }) { mut v =>
         let owner = v.scope_id().child("action")
         v.button_box("action", label, .Fill, .Fill, v.style(ui.Style {
-            color: .Some(ch_ink(pal)), font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Left), text_trim: .Cap,
-            pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 0.0, right: 62.0, bottom: 0.0 },
-            ..press_fills(pal, card_fill(pal), .Idle)
+            color: .Some(ch_ink(pal)), font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Left), text_trim: .Cap,
+            pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 0.0, right: 56.0, bottom: 0.0 },
+            ..press_fills(pal, pane_fill(pal), .Idle)
         }), msg)
         v.describe_switch(on)
         v.row("rail", ui.Box {
             h: .Fill, align: .Center, justify: .End, pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 0.0),
         }) { mut v =>
             v.decorative()
-            let track = if on { ch_accent_fill(pal) } else { ch_tone(pal, 0x3E4047, 0xD4D6DC) }
-            let knob = if on || !pal.is_dark { ch_white(1.0) } else { ui.Color.from_rgb(0xE2E3E7, 1.0) }
+            let track = if on { ch_accent_fill(pal) } else { ch_tone(pal, 0x2C2824, 0xD4CDC2) }
+            let knob = ch_tone(pal, 0xF4EFE6, 0xFFFFFF)
             v.row("track", ui.Box {
-                w: .Fixed { pt: 38.0 }, h: .Fixed { pt: 20.0 }, pad: ui.Insets.all(2.0),
+                w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 20.0 }, pad: ui.Insets.all(2.0),
                 align: .Center, justify: if on { .End } else { .Start },
                 style: v.style(ui.Style {
                     bg: .Some(track), corners: .Capsule, focus_for: owner,
@@ -2400,10 +2760,9 @@ priv fn ch_settings_toggle(
                 }),
             }) { mut v =>
                 v.rect("knob", ui.Box {
-                    w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 16.0 },
+                    w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 },
                     style: v.style(ui.Style {
-                        bg: .Some(knob), corners: .Capsule,
-                        shadow_blur: 3.0, shadow_dy: 1.0, shadow_alpha: 0.25,
+                        bg: .Some(knob), corners: .Circle,
                         transition: .Curve(motion.SNAP.enter),
                     }),
                 })
@@ -2413,13 +2772,14 @@ priv fn ch_settings_toggle(
 }
 
 @derive(Copy, Eq)
-priv enum OpacityTarget { Background, Unfocused, QuickSize }
+priv enum OpacityTarget { Background, Unfocused, QuickSize, BackgroundImage }
 
 priv fn opacity_msg(target: OpacityTarget, value: f32) -> BtMsg {
     match target {
         .Background => .SetOpacity(value),
         .Unfocused => .SetUnfocusedOpacity(value),
         .QuickSize => .SetQuickSize(value),
+        .BackgroundImage => .SetBgImageOpacity(value),
     }
 }
 
@@ -2454,28 +2814,29 @@ priv fn ch_settings_stepper(
     down: BtMsg,
     up: BtMsg,
 ) {
-    let card = card_fill(pal)
+    let card = pane_fill(pal)
     let button = v.style(ui.Style {
-        pad: ui.Insets.zero(), color: .Some(ch_ink(pal)), text_trim: .Cap,
-        font: ui.Font.aligned(13.0, ui.FACE_MEDIUM, .Center),
+        pad: ui.Insets.zero(), color: .Some(ch_quiet(pal)), text_trim: .Cap,
+        font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center),
         bg: .Some(ui.Color.clear()),
-        hover_bg: .Some(filled(pal, card, FILL_ON_HOVER)), pressed_bg: .Some(filled(pal, card, FILL_PRESS)),
+        hover_bg: .Some(filled(pal, card, FILL_HOVER)), pressed_bg: .Some(filled(pal, card, FILL_PRESS)),
+        hover_color: .Some(ch_ink(pal)),
     })
     v.row(key, ch_row_box()) { mut v =>
         ch_row_labels(mut v, pal, label, "")
         v.text("value", value, ch_text_style(mut v, ch_quiet(pal), 12.0, ui.FACE_TABULAR_MONO))
         v.row("stepper", ui.Box {
-            w: .Fixed { pt: 56.0 }, h: .Fixed { pt: 24.0 }, align: .Center,
+            w: .Fixed { pt: 58.0 }, h: .Fixed { pt: 26.0 }, align: .Center,
             style: v.style(ui.Style {
-                bg: .Some(well_fill(pal, .Card)), corners: .Squircle, radius: 6.0, clip_children: true,
-                border: .Some(rim_color(pal, 0.018, 0.11)), border_w: HAIRLINE_PT,
+                bg: .Some(ui.Color.clear()), corners: .Rounded, radius: 4.0, clip_children: true,
+                border: .Some(ch_line(pal, 0.22)), border_w: HAIRLINE_PT,
             }),
         }) { mut v =>
             v.button_box("down", "−", .Fill, .Fill, button, down)
             v.describe_label("Decrease ${label}")
             v.rect("split", ui.Box {
                 w: .Fixed { pt: HAIRLINE_PT }, h: .Fixed { pt: 12.0 },
-                style: v.style(ui.Style { bg: .Some(ch_line(pal, 0.13)) }),
+                style: v.style(ui.Style { bg: .Some(ch_line(pal, 0.22)) }),
             })
             v.decorative()
             v.button_box("up", "+", .Fill, .Fill, button, up)
@@ -2506,36 +2867,26 @@ priv fn draw_segments(
     width: SegWidth = .Hug,
     pad_x: f32 = 10.0,
 ) {
-    let card = card_fill(pal)
-    let well = well_fill(pal, .Card)
+    let well = pane_fill(pal)
     let seg_w: ui.Sizing = match width { .Fill => .Fill, .Hug => .Hug }
-    let seg_pad = match width { .Fill => 4.0, .Hug => pad_x }
-    let thumb = if pal.is_dark { tinted(pal, card, 0.13, 0.0) } else { ch_white(1.0) }
-    let thumb_hover = if pal.is_dark { tinted(pal, card, 0.16, 0.0) } else { ch_white(1.0) }
+    let seg_pad = match width { .Fill => 6.0, .Hug => pad_x }
+    let on_accent = ch_tone(pal, 0x1B110C, 0xFFFFFF)
     let active_st = v.style(ui.Style {
-        corners: .Squircle, radius: 5.0, pad: ui.Insets.xy(seg_pad, 0.0),
-        bg: .Some(thumb), hover_bg: .Some(thumb_hover), pressed_bg: .Some(thumb_hover),
-        border: .Some(rim_color(pal, 0.035, 0.12)), border_w: HAIRLINE_PT,
-        shadow_blur: if pal.is_dark { 0.0 } else { 4.0 },
-        shadow_dy: if pal.is_dark { 0.0 } else { 1.0 },
-        shadow_alpha: if pal.is_dark { 0.0 } else { 0.10 },
-        color: .Some(ch_ink(pal)), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), text_trim: .Cap,
+        corners: .Rounded, radius: 4.0, pad: ui.Insets.xy(seg_pad, 0.0),
+        bg: .Some(ch_accent_fill(pal)), hover_bg: .Some(ch_accent(pal, 0.92)), pressed_bg: .Some(ch_accent(pal, 0.84)),
+        color: .Some(on_accent), font: ui.Font.aligned(12.0, ui.FACE_MEDIUM, .Center), text_trim: .Cap,
     })
     let idle_st = v.style(ui.Style {
-        corners: .Squircle, radius: 5.0, pad: ui.Insets.xy(seg_pad, 0.0),
+        corners: .Rounded, radius: 4.0, pad: ui.Insets.xy(seg_pad, 0.0),
         bg: .Some(ui.Color.clear()),
-        hover_bg: .Some(tinted(pal, well, 0.05, 0.04)),
-        pressed_bg: .Some(tinted(pal, well, 0.09, 0.08)),
+        hover_bg: .Some(filled(pal, well, FILL_HOVER)),
+        pressed_bg: .Some(filled(pal, well, FILL_PRESS)),
         color: .Some(ch_quiet(pal)), hover_color: .Some(ch_ink(pal)),
         font: ui.Font.aligned(12.0, ui.FACE_REGULAR, .Center), text_trim: .Cap,
     })
     v.row(key, ui.Box {
-        w: seg_w, h: .Fixed { pt: 26.0 },
-        pad: ui.Insets.all(2.0), gap: 2.0, align: .Center,
-        style: v.style(ui.Style {
-            bg: .Some(well), corners: .Squircle, radius: 7.0,
-            border: .Some(rim_color(pal, 0.015, 0.095)), border_w: HAIRLINE_PT,
-        }),
+        w: seg_w, h: .Fixed { pt: 28.0 },
+        pad: ui.Insets.zero(), gap: 2.0, align: .Center,
     }) { mut v =>
         for i in 0..options.len() {
             let sel = options[i].selected
@@ -2573,14 +2924,15 @@ priv fn ch_settings_segments(
     }
 }
 
-/// Compact rounded push button inside a settings card.
+/// Compact outline button inside Settings: one hairline, no fill, ember-free so it sits quietly
+/// beside the single accent action on a page.
 priv fn small_button_box(mut v: ui.View<BtMsg>, pal: ChPalette) -> ui.Box {
     ui.Box {
-        w: .Hug, h: .Fixed { pt: 26.0 }, gap: 4.0, align: .Center, justify: .Center, pad: ui.Insets.xy(11.0, 0.0),
+        w: .Hug, h: .Fixed { pt: 28.0 }, gap: 5.0, align: .Center, justify: .Center, pad: ui.Insets.xy(12.0, 0.0),
         style: v.style(ui.Style {
-            corners: .Squircle, radius: 6.5,
-            border: .Some(rim_color(pal, 0.024, 0.12)), border_w: HAIRLINE_PT,
-            ..press_fills(pal, card_fill(pal), .Selected)
+            corners: .Rounded, radius: 4.0,
+            border: .Some(ch_line(pal, 0.26)), border_w: HAIRLINE_PT,
+            ..press_fills(pal, pane_fill(pal), .Idle)
         }),
     }
 }
@@ -2590,7 +2942,7 @@ priv fn draw_small_button(mut v: ui.View<BtMsg>, pal: ChPalette, label: str, spo
     v.row(label, small_button_box(mut v, pal)) { mut v =>
         v.on_click(msg)
         v.describe_label(spoken)
-        v.text("label", label, ch_text_style(mut v, ch_ink(pal), 12.0, ui.FACE_MEDIUM))
+        v.text("label", label, ch_text_style(mut v, ch_quiet(pal), 11.5, ui.FACE_MEDIUM))
         v.decorative()
     }
 }
@@ -2609,12 +2961,13 @@ priv fn draw_pick_row(
     let selected = selection == .Selected
     let st = if selected {
         ui.Style {
-            corners: .Squircle, radius: 6.0,
-            border: .Some(rim_color(pal, 0.022, 0.08)), border_w: HAIRLINE_PT,
-            ..press_fills(pal, card_fill(pal), .Selected)
+            corners: .Rounded, radius: 4.0,
+            bg: .Some(ch_accent(pal, if pal.is_dark { 0.14 } else { 0.10 })),
+            hover_bg: .Some(ch_accent(pal, if pal.is_dark { 0.18 } else { 0.14 })),
+            pressed_bg: .Some(ch_accent(pal, 0.22)),
         }
     } else {
-        ui.Style { corners: .Squircle, radius: 6.0, ..press_fills(pal, card_fill(pal), .Idle) }
+        ui.Style { corners: .Rounded, radius: 4.0, ..press_fills(pal, pane_fill(pal), .Idle) }
     }
     v.row_ix(index, ui.Box {
         h: .Fixed { pt: row_h }, gap: 8.0, align: .Center,
@@ -2878,7 +3231,7 @@ priv fn draw_theme_list(
                         .Some(bt_theme_or_default(BT_THEME_NAMES[index], .Dark)))
                 }
             }
-            draw_scroll_fade(mut v, card_fill(pal))
+            draw_scroll_fade(mut v, pane_fill(pal))
         }
     }
 }
@@ -2918,9 +3271,9 @@ priv fn draw_accent_settings(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
                     let ink: ui.Color = ui.terminal.srgb_to_ui(rgb, 1.0)
                     let is_sel: bool = i == selected
                     v.stack_ix(i, ui.Box {
-                        w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center,
+                        w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center,
                         style: v.style(ui.Style {
-                            corners: .Circle, bg: .Some(ink),
+                            corners: .Rounded, radius: 3.0, bg: .Some(ink),
                             border: .Some(if is_sel { ch_ink(pal) } else { rim_color(pal, 0.10, 0.10) }),
                             border_w: if is_sel { 2.0 } else { HAIRLINE_PT },
                             hover_border: .Some(ch_ink(pal)),
@@ -2940,6 +3293,61 @@ priv fn draw_accent_settings(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
     }
 }
 
+priv fn ch_basename(path: str) -> str {
+    let p: str = path.trim()
+    let i: u64 = p.len()
+    while i > 0u64 {
+        let b: u8 = p.byte(i - 1u64)
+        if b == '/' || b == '\\' {
+            return p[i..p.len()].clone()
+        }
+        i -= 1u64
+    }
+    p.clone()
+}
+
+priv fn draw_bg_image_settings(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
+    let has_img: bool = m.cfg.background_image.trim().len() > 0u64
+    let shown_name: str = if has_img { ch_basename(m.cfg.background_image) } else { "None".clone() }
+    let fit_idx: u64 = if m.cfg.background_image_fit == "contain" { 1u64 } else if m.cfg.background_image_fit == "stretch" { 2u64 } else { 0u64 }
+    v.col("bg_image", ui.Box.col(6.0)) { mut v =>
+        ch_section_label(mut v, pal, "Background image")
+        v.col("bg_card", ch_group_box(mut v, pal)) { mut v =>
+            v.row("bg_file_row", ui.Box {
+                h: .Fixed { pt: 46.0 }, align: .Center, gap: 8.0,
+                pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 0.0, right: 10.0, bottom: 0.0 },
+            }) { mut v =>
+                v.col("info", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                    v.text("label", "Image", ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_MEDIUM))
+                    let sub: str = if m.bg_error { "Could not decode this image — choose another" }
+                        else if has_img { shown_name } else { "PNG, JPEG, WebP, GIF, BMP, PPM, QOI, TGA" }
+                    v.text_box("sub", sub, .Fill, .Hug, v.style(ui.Style {
+                        color: .Some(if m.bg_error { ch_tone_ink(pal, .Warning) } else { ch_quiet(pal) }),
+                        font: ui.Font.sized(11.0, ui.FACE_MONO), text_trim: .Cap,
+                    }))
+                }
+                draw_small_button(mut v, pal, "Choose image…", "Choose background image", .PickBackgroundImage)
+                if has_img {
+                    draw_small_button(mut v, pal, "Clear", "Clear background image", .ClearBackgroundImage)
+                }
+            }
+            ch_inset_divider(mut v, "bg_div1", pal)
+            ch_settings_slider(mut v, "bg_opacity", pal, "Image opacity", m.cfg.background_image_opacity, .BackgroundImage)
+            ch_inset_divider(mut v, "bg_div2", pal)
+            v.row("bg_fit_row", ui.Box {
+                h: .Fixed { pt: 44.0 }, align: .Center, gap: 6.0,
+                pad: ui.Insets { left: SETTINGS_ROW_PADDING_PT, top: 0.0, right: 10.0, bottom: 0.0 },
+            }) { mut v =>
+                v.text_box("fit_lbl", "Fit", .Fill, .Hug, ch_text_style(mut v, ch_ink(pal), 12.5, ui.FACE_REGULAR))
+                draw_small_button(mut v, pal, "Cover", "Fit background: cover", .SetBgFit(0))
+                draw_small_button(mut v, pal, "Contain", "Fit background: contain", .SetBgFit(1))
+                draw_small_button(mut v, pal, "Stretch", "Fit background: stretch", .SetBgFit(2))
+            }
+            let _ = fit_idx
+        }
+    }
+}
+
 priv fn draw_window_settings(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg>) {
     v.col("window", ui.Box.col(6.0)) { mut v =>
         ch_section_label(mut v, pal, "Window")
@@ -2954,6 +3362,7 @@ priv fn draw_window_settings(m: BtWinModel, pal: ChPalette, mut v: ui.View<BtMsg
         }
     }
     draw_accent_settings(m, pal, mut v)
+    draw_bg_image_settings(m, pal, mut v)
 }
 
 /// `height` is the room for wide content, where the theme column runs as tall as the preview and
@@ -2981,7 +3390,7 @@ priv fn bt_settings_appearance(
         return
     }
     // Window group: 16 pt heading + 6 pt gap + 3 x 40 pt rows + 2 x 0.5 pt dividers = 143 pt.
-    let preview_h = std.f32.max(140.0, height - 159.0 - 86.0)
+    let preview_h = std.f32.max(120.0, height - 159.0 - 86.0 - 132.0)
     v.row("appearance", ui.Box { h: .Fixed { pt: height }, gap: 16.0 }) { mut v =>
         draw_theme_list(mut v, pal, wants_dark, current, .Fixed { pt: SETTINGS_LIST_WIDTH_PT }, .Fill)
         v.col("detail", ui.Box.col(16.0)) { mut v =>
@@ -3138,6 +3547,9 @@ priv fn bt_settings_behavior(m: BtWinModel, pal: ChPalette, width: f32, mut v: u
         v.col("rows", ch_group_box(mut v, pal)) { mut v =>
             ch_settings_toggle(mut v, "confirm_close", pal, "Confirm before closing active sessions",
                 m.cfg.confirm_close, .ToggleConfirmClose)
+            ch_inset_divider(mut v, "before_restore", pal)
+            ch_settings_toggle(mut v, "restore_session", pal, "Reopen tabs and splits on next launch",
+                m.cfg.restore_session, .ToggleRestoreSession)
         }
     }
     v.col("bell", ui.Box.col(6.0)) { mut v =>
@@ -3265,14 +3677,19 @@ priv fn bt_settings_keybindings(m: BtWinModel, pal: ChPalette, mut v: ui.View<Bt
     }
 }
 
-/// Small rounded status pill used by Profiles and Features.
-priv fn ch_pill_badge(mut v: ui.View<BtMsg>, key: str, pal: ChPalette, label: str, ink: ui.Color, wash: ui.Color) {
+/// Micro status label used by Profiles and Features: colour and tracking carry the state, with no
+/// capsule chrome competing with the row title.
+priv fn ch_pill_badge(mut v: ui.View<BtMsg>, key: str, pal: ChPalette, label: str, ink: ui.Color, _wash: ui.Color) {
     v.row(key, ui.Box {
-        w: .Hug, h: .Fixed { pt: 18.0 }, align: .Center, pad: ui.Insets.xy(7.0, 0.0),
-        style: v.style(ui.Style { corners: .Capsule, bg: .Some(wash) }),
+        w: .Hug, h: .Fixed { pt: 18.0 }, align: .Center, pad: ui.Insets.zero(),
     }) { mut v =>
+        v.decorative()
+        ch_dot(mut v, "dot", 4.5, ink)
+        v.spacer("gap", .Fixed { pt: 5.0 }, .Fixed { pt: 1.0 })
         v.text("t", label, v.style(ui.Style {
-            color: .Some(ink), font: ui.Font.sized(10.0, ui.FACE_SEMIBOLD), text_trim: .Cap,
+            color: .Some(ink),
+            font: ui.Font { size_pt: 9.5, face: ui.FACE_SEMIBOLD, letter_spacing: 0.9 },
+            text_trim: .Cap,
         }))
     }
 }
@@ -3509,27 +3926,30 @@ priv fn bt_settings_about(m: BtWinModel, pal: ChPalette, width: f32, mut v: ui.V
     }
     v.col("about", ui.Box.col(16.0)) { mut v =>
         v.col("hero", ui.Box {
-            gap: 6.0, pad: ui.Insets.all(18.0),
-            style: v.style(ui.Style {
-                corners: .Squircle, radius: 14.0,
-                bg: .Some(tinted(pal, ch_panel(pal), 0.045, 0.02)),
-                border: .Some(ch_accent(pal, if pal.is_dark { 0.28 } else { 0.34 })),
-                border_w: HAIRLINE_PT,
-            }),
+            gap: 10.0, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 4.0 },
         }) { mut v =>
-            v.row("hero_top", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-                v.row("mark", ui.Box {
-                    w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 }, align: .Center, justify: .Center,
-                }) { mut v =>
-                    ch_dot(mut v, "dot", 8.0, ch_accent(pal, 1.0))
+            v.row("hero_top", ui.Box { gap: 14.0, align: .Center }) { mut v =>
+                v.row("mark", ui.Box { w: .Hug, h: .Hug, align: .Center, justify: .Center }) { mut v =>
+                    ch_draw_brand_mark(mut v, pal, 34.0)
                 }
-                v.text("name", "Antyam", ch_text_style(mut v, ch_ink(pal), 22.0, ui.FACE_SEMIBOLD))
+                v.col("hero_copy", ui.Box { w: .Hug, gap: 3.0 }) { mut v =>
+                    v.text("name", "Antyam", ch_text_style(mut v, ch_ink(pal), 26.0, ui.FACE_MEDIUM))
+                    v.text_box("tagline", "A fast, premium terminal — written in Blood.", .Hug, .Hug, ch_text_style(mut v, ch_quiet(pal), 12.5, ui.FACE_REGULAR))
+                }
                 v.spacer("hero_push", .Fill, .Fixed { pt: 1.0 })
-                v.text("ver", "v${VERSION_TRIPLE}", ch_text_style(mut v, ch_accent(pal, 1.0), 12.0, ui.FACE_SEMIBOLD))
+                v.row("ver_chip", ui.Box {
+                    w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, pad: ui.Insets.xy(10.0, 0.0),
+                    style: v.style(ui.Style {
+                        corners: .Rounded, radius: 4.0,
+                        border: .Some(ch_accent(pal, if pal.is_dark { 0.42 } else { 0.5 })), border_w: HAIRLINE_PT,
+                    }),
+                }) { mut v =>
+                    v.decorative()
+                    v.text("ver", "v${VERSION_TRIPLE}", ch_text_style(mut v, ch_accent(pal, 1.0), 11.0, ui.FACE_TABULAR_MONO))
+                }
             }
-            v.text("tagline", "A fast, premium terminal — written in Blood.", ch_text_style(mut v, ch_quiet(pal), 12.5, ui.FACE_REGULAR))
             v.text_box("blurb", "Tabs, splits, Quick Terminal, Inspector and 1,340 themes — on Windows, Linux and macOS.",
-                .Fill, .Hug, ch_text_style(mut v, ch_muted(pal), 11.5, ui.FACE_REGULAR))
+                .Fill, .Hug, ch_text_style(mut v, ch_muted(pal), 12.0, ui.FACE_REGULAR))
         }
         v.col("updates", ui.Box.col(6.0)) { mut v =>
             ch_section_label(mut v, pal, "Updates")
@@ -3622,7 +4042,7 @@ priv fn draw_settings_tab(
     v.col(title, ui.Box {
         w: .Fixed { pt: header.tab_width }, h: .Fixed { pt: header.tab_height },
         gap: 3.0, align: .Center, justify: .Center,
-        style: v.style(ui.Style { corners: .Squircle, radius: 10.0, ..press_fills(pal, sidebar_fill(pal), selection) }),
+        style: v.style(ui.Style { corners: .Rounded, radius: 4.0, ..press_fills(pal, sidebar_fill(pal), selection) }),
     }) { mut v =>
         v.on_click(BtMsg.SettingsTab(tab))
         v.describe(ch_selection(selected), "")
@@ -3701,65 +4121,91 @@ priv fn ch_settings_header(
     }
 }
 
-/// Leading navigation sidebar sitting directly on the frosted Settings sheet.
+/// Leading navigation rail: brand lockup, flat rows with a single ember selection rule, and a
+/// quiet build footer. Sits directly on the Settings sheet with no nested card chrome.
 priv fn ch_settings_sidebar(pal: ChPalette, current: BtSettingsTab, mut v: ui.View<BtMsg>) {
     let base = sidebar_fill(pal)
     v.col("sidebar", ui.Box {
         w: .Fixed { pt: SETTINGS_SIDEBAR_WIDTH_PT }, h: .Fill,
-        pad: ui.Insets { left: 10.0, top: 14.0, right: 10.0, bottom: 14.0 },
+        pad: ui.Insets { left: 16.0, top: 16.0, right: 12.0, bottom: 14.0 },
     }) { mut v =>
         v.row("title_row", ui.Box {
-            h: .Fixed { pt: 34.0 }, align: .Center, pad: ui.Insets.xy(10.0, 0.0),
+            h: .Fixed { pt: 46.0 }, gap: 10.0, align: .Center,
+            pad: ui.Insets { left: 2.0, top: 0.0, right: 6.0, bottom: 0.0 },
         }) { mut v =>
-            v.text("title", "Settings", ch_text_style(mut v, ch_muted(pal), 12.0, ui.FACE_SEMIBOLD))
+            ch_draw_brand_mark(mut v, pal, 22.0)
+            v.col("brand_col", ui.Box.col(1.0)) { mut v =>
+                v.text("title", "Antyam", ch_text_style(mut v, ch_ink(pal), 14.5, ui.FACE_MEDIUM))
+                v.text("eyebrow", "SETTINGS", v.style(ui.Style {
+                    color: .Some(ch_muted(pal)),
+                    font: ui.Font { size_pt: 8.0, face: ui.FACE_SEMIBOLD, letter_spacing: 1.5 },
+                }))
+            }
         }
-        v.spacer("nav_gap", .Fill, .Fixed { pt: 4.0 })
-        v.col("tabs", ui.Box.col(2.0)) { mut v =>
+        v.spacer("nav_gap", .Fixed { pt: 14.0 }, .Fixed { pt: 1.0 })
+        v.col("tabs", ui.Box.col(1.0)) { mut v =>
             for tab in CH_SETTINGS_TABS {
                 let title = ch_settings_tab_label(tab)
                 let selected = tab == current
                 let row_st = if selected {
                     ui.Style {
-                        corners: .Squircle, radius: 8.0,
-                        border: .Some(rim_color(pal, 0.022, 0.07)), border_w: HAIRLINE_PT,
-                        ..press_fills(pal, base, .Selected)
+                        corners: .Rounded, radius: 4.0, clip_children: true,
+                        bg: .Some(ui.Color.clear()),
+                        hover_bg: .Some(filled(pal, base, FILL_HOVER)),
+                        pressed_bg: .Some(filled(pal, base, FILL_PRESS)),
                     }
                 } else {
-                    ui.Style { corners: .Squircle, radius: 8.0, ..press_fills(pal, base, .Idle) }
+                    ui.Style { corners: .Rounded, radius: 4.0, clip_children: true, ..press_fills(pal, base, .Idle) }
                 }
                 let icon_ink = if selected { ch_accent(pal, 1.0) } else { ch_muted(pal) }
                 let label_ink = if selected { ch_ink(pal) } else { ch_quiet(pal) }
-                v.row(title, ui.Box {
-                    h: .Fixed { pt: 32.0 }, gap: 9.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0),
+                v.stack(title, ui.Box {
+                    h: .Fixed { pt: 34.0 },
                     style: v.style(row_st),
                 }) { mut v =>
                     v.on_click(BtMsg.SettingsTab(tab))
                     v.describe(ch_selection(selected), "")
                     v.describe_label(title)
-                    ch_symbol(mut v, ch_nav_symbol(tab), 18.0, 14.0, icon_ink, true,
-                        .Some(if selected { icon_ink } else { ch_ink(pal) }))
-                    v.text("label", title, v.style(ui.Style {
-                        color: .Some(label_ink), hover_color: .Some(ch_ink(pal)), inherit_hover: true,
-                        font: ui.Font.sized(13.0, if selected { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }),
-                        text_trim: .Cap,
-                    }))
+                    if selected {
+                        v.col("rule_slot", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                            v.decorative()
+                            v.rect("nav_rule", ui.Box {
+                                w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 16.0 },
+                                style: v.style(ui.Style { bg: .Some(ch_accent(pal, 1.0)), corners: .Capsule }),
+                            })
+                        }
+                    }
+                    v.row("nav_row", ui.Box {
+                        w: .Fill, h: .Fill, gap: 11.0, align: .Center,
+                        pad: ui.Insets { left: 13.0, top: 0.0, right: 8.0, bottom: 0.0 },
+                    }) { mut v =>
+                        v.decorative()
+                        ch_symbol(mut v, ch_nav_symbol(tab), 16.0, 13.5, icon_ink, true,
+                            .Some(if selected { icon_ink } else { ch_ink(pal) }))
+                        v.text("label", title, v.style(ui.Style {
+                            color: .Some(label_ink), hover_color: .Some(ch_ink(pal)), inherit_hover: true,
+                            font: ui.Font.sized(12.5, if selected { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }),
+                            text_trim: .Cap,
+                        }))
+                    }
                 }
             }
         }
         v.spacer("foot_push", .Fill, .Fill)
-        v.col("footer", ui.Box { gap: 8.0, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
-            ch_hairline_h(mut v, "line", pal, 0.13)
+        v.col("footer", ui.Box { gap: 10.0, pad: ui.Insets { left: 2.0, top: 0.0, right: 4.0, bottom: 0.0 } }) { mut v =>
+            ch_hairline_h(mut v, "line", pal, 0.14)
             v.col("meta", ui.Box.col(3.0)) { mut v =>
                 v.row("brand", ui.Box { gap: 7.0, align: .Center }) { mut v =>
-                    v.row("brand_mark", ui.Box {
-                        w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, align: .Center, justify: .Center,
-                    }) { mut v =>
-                        ch_dot(mut v, "dot", 6.0, ch_accent(pal, 1.0))
-                    }
-                    v.text("app", dm_DEFAULT_TITLE, ch_text_style(mut v, ch_quiet(pal), 12.0, ui.FACE_SEMIBOLD))
+                    v.text("app", "ANTYAM", v.style(ui.Style {
+                        color: .Some(ch_quiet(pal)),
+                        font: ui.Font { size_pt: 9.0, face: ui.FACE_SEMIBOLD, letter_spacing: 1.5 },
+                    }))
+                    v.text("version", "v${VERSION_TRIPLE}", v.style(ui.Style {
+                        color: .Some(ch_muted(pal)),
+                        font: ui.Font.sized(10.0, ui.FACE_REGULAR),
+                    }))
                 }
-                v.text("version", "v${VERSION_TRIPLE} · Built with Blood",
-                    ch_text_style(mut v, ch_muted(pal), 10.5, ui.FACE_REGULAR))
+                v.text("built", "Built with Blood", ch_text_style(mut v, ch_muted(pal), 10.5, ui.FACE_REGULAR))
             }
         }
     }
@@ -3771,7 +4217,7 @@ priv fn ch_settings_error(mut v: ui.View<BtMsg>, pal: ChPalette, error: str) {
     v.row("error", ui.Box {
         gap: 8.0, align: .Center, pad: ui.Insets.xy(SETTINGS_ROW_PADDING_PT, 10.0),
         style: v.style(ui.Style {
-            bg: .Some(ch_tone_wash(pal, .Error)), corners: .Squircle, radius: 10.0,
+            bg: .Some(ch_tone_wash(pal, .Error)), corners: .Rounded, radius: 6.0,
             border: .Some(ch_tone_ink(pal, .Error).with_alpha(if pal.is_dark { 0.22 } else { 0.28 })),
             border_w: HAIRLINE_PT,
         }),
@@ -3795,7 +4241,7 @@ priv fn ch_settings_body(
     v.stack("body", ui.Box.fill()) { mut v =>
         // Each pane keeps an independent scroll identity.
         v.scroll(ch_settings_tab_label(tab), ui.Box {
-            h: .Fill, gap: 16.0,
+            h: .Fill, gap: 22.0,
             pad: ui.Insets {
                 left: SETTINGS_BODY_PADDING_PT, top: SETTINGS_BODY_TOP_PT,
                 right: SETTINGS_BODY_PADDING_PT, bottom: SETTINGS_BODY_PADDING_PT + 4.0,
@@ -3826,8 +4272,8 @@ priv fn bt_draw_settings(m: BtWinModel, pal: ChPalette, tab: BtSettingsTab, mut 
     } else {
         m.win_h
     }
-    let card_w = ch_clamp_dim(m.win_w, 760.0)
-    let card_h = ch_clamp_dim(avail_h, 540.0)
+    let card_w = ch_clamp_dim(m.win_w, 880.0)
+    let card_h = ch_clamp_dim(avail_h, 604.0)
     let inner_width = card_w - 2.0 * SHEET_CONTOUR_PT
     let inner_height = card_h - 2.0 * SHEET_CONTOUR_PT
     let use_sidebar = inner_width >= SETTINGS_SIDEBAR_MIN_WIDTH_PT && inner_height >= SETTINGS_SIDEBAR_MIN_HEIGHT_PT
@@ -3862,20 +4308,19 @@ priv fn bt_draw_settings(m: BtWinModel, pal: ChPalette, tab: BtSettingsTab, mut 
                             v.col("pane", ui.Box {
                                 w: .Fill, h: .Fill,
                                 style: v.style(ui.Style {
-                                    bg: .Some(surface), corners: .Squircle, radius: 12.0, clip_children: true,
-                                    border: .Some(rim_color(pal, 0.020, 0.13)), border_w: HAIRLINE_PT,
+                                    bg: .Some(surface), clip_children: true,
                                 }),
                             }) { mut v =>
                                 v.row("hdr", ui.Box {
                                     h: .Fixed { pt: SETTINGS_PANE_HEADER_PT }, align: .Center, gap: 8.0,
-                                    pad: ui.Insets { left: SETTINGS_BODY_PADDING_PT, top: 0.0, right: 14.0, bottom: 0.0 },
+                                    pad: ui.Insets { left: SETTINGS_BODY_PADDING_PT, top: 0.0, right: 18.0, bottom: 0.0 },
                                 }) { mut v =>
                                     v.text_box("title", ch_settings_tab_label(tab), .Fill, .Hug,
-                                        ch_text_style(mut v, ch_ink(pal), 17.0, ui.FACE_SEMIBOLD))
+                                        ch_text_style(mut v, ch_ink(pal), 24.0, ui.FACE_MEDIUM))
                                     draw_config_warnings(m, pal, .Inline, mut v)
                                     draw_settings_close(mut v, pal, surface)
                                 }
-                                ch_hairline_h(mut v, "header_line", pal, 0.14)
+                                ch_hairline_h(mut v, "header_line", pal, 0.16)
                                 ch_settings_body(m, pal, tab, width, height, surface, mut v)
                             }
                         }
@@ -4045,10 +4490,10 @@ priv fn bt_inspector_snapshot(m: BtWinModel) -> Option<BtInspSnapshot> {
 }
 
 priv fn ch_status_fill(pal: ChPalette) -> ui.Color {
-    tinted(pal, ch_bg(pal, 1.0), 0.028, 0.018)
+    ch_tone(pal, 0x141210, 0xEFEAE3)
 }
 
-/// Compact pill chip for the bottom status bar.
+/// Flat status text control. No capsule fill: the bottom rail is a single quiet line of metadata.
 priv fn draw_status_chip(
     mut v: ui.View<BtMsg>,
     pal: ChPalette,
@@ -4058,22 +4503,19 @@ priv fn draw_status_chip(
     msg: BtMsg,
     accent: bool,
 ) {
-    let base: ui.Color = if accent { ch_accent(pal, if pal.is_dark { 0.16 } else { 0.14 }) } else { tinted(pal, ch_bg(pal, 1.0), 0.075, 0.045) }
-    let ink: ui.Color = if accent { if pal.is_dark { ch_accent(pal, 1.0) } else { ch_tone(pal, 0xFF6B5E, 0xC92B26) } } else { ch_quiet(pal) }
+    let ink: ui.Color = if accent { ch_accent(pal, 1.0) } else { ch_quiet(pal) }
     v.row(key, ui.Box {
-        h: .Fixed { pt: 19.0 }, gap: 5.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0),
+        h: .Fixed { pt: 22.0 }, gap: 5.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0),
         style: v.style(ui.Style {
-            corners: .Capsule,
-            border: .Some(if accent { ch_accent(pal, 0.42) } else { rim_color(pal, 0.03, 0.10) }),
-            border_w: HAIRLINE_PT,
-            ..press_fills(pal, base, .Idle)
+            corners: .Rounded, radius: 3.0,
+            ..press_fills(pal, ch_status_fill(pal), .Idle)
         }),
     }) { mut v =>
         v.on_click(msg)
         v.describe_label(spoken)
         v.text("label", label, v.style(ui.Style {
             color: .Some(ink), hover_color: .Some(ch_ink(pal)), inherit_hover: true,
-            font: ui.Font.sized(10.5, ui.FACE_MEDIUM), text_trim: .Cap,
+            font: ui.Font { size_pt: 9.5, face: ui.FACE_MEDIUM, letter_spacing: 0.5 }, text_trim: .Cap,
         }))
     }
 }
@@ -4097,28 +4539,21 @@ priv fn bt_status_update_label(m: BtWinModel) -> (str, bool) {
 /// Bottom status strip: brand mark, active cwd, broadcast/update/theme chips.
 priv fn bt_draw_status_bar(m: BtWinModel, pal: ChPalette, h: f32, mut v: ui.View<BtMsg>) {
     let status_bg: Option<ui.Color> = if pal.translucent { .None } else { .Some(ch_status_fill(pal)) }
-    let status_style: ui.Style = if pal.translucent {
-        ui.Style { bg: .None }
-    } else {
-        ui.Style {
-            bg: status_bg,
-            gradient: .Some(ui.Gradient { from: ch_status_fill(pal), to: ui.Color.over_srgb(ch_status_fill(pal), ch_accent(pal, 1.0), if pal.is_dark { 0.03 } else { 0.02 }), vertical: false, rim_alpha: 0.0 }),
-        }
-    }
     v.col("bt_status_wrap", ui.Box {
         w: .Fill, h: .Fixed { pt: h },
-        style: v.style(status_style),
+        style: v.style(ui.Style { bg: status_bg }),
     }) { mut v =>
         ch_hairline_h(mut v, "top_line", pal, 0.12)
         v.row("bt_status", ui.Box {
             w: .Fill, h: .Fill, align: .Center, gap: 8.0,
             pad: ui.Insets { left: 12.0, top: 0.0, right: 8.0, bottom: 0.0 },
         }) { mut v =>
-            v.row("brand", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v =>
-                v.row("mark", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, align: .Center, justify: .Center }) { mut v =>
-                    ch_dot(mut v, "dot", 6.0, ch_accent(pal, 1.0))
-                }
-                v.text("name", "Antyam", ch_text_style(mut v, if pal.focused { ch_ink(pal) } else { ch_quiet(pal) }, 11.0, ui.FACE_SEMIBOLD))
+            v.row("brand", ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                ch_draw_brand_mark(mut v, pal, 14.0)
+                v.text("name", "ANTYAM", v.style(ui.Style {
+                    color: .Some(if pal.focused { ch_ink(pal) } else { ch_quiet(pal) }),
+                    font: ui.Font { size_pt: 9.5, face: ui.FACE_SEMIBOLD, letter_spacing: 1.1 },
+                }))
             }
             let cwd_raw: str = if ly_active_pane(m.ws) is .Some(pid) {
                 if bt_find_pane_idx(m.panes.view_of(), pid) is .Some(pi) {
@@ -4126,8 +4561,10 @@ priv fn bt_draw_status_bar(m: BtWinModel, pal: ChPalette, h: f32, mut v: ui.View
                 } else { "" }
             } else { "" }
             if !cwd_raw.is_empty() {
-                v.text("sep", "·", ch_text_style(mut v, ch_muted(pal), 11.0, ui.FACE_REGULAR))
-                v.text_box("cwd", ch_truncate_utf8(cwd_raw, 52u64), .Fill, .Hug, ch_text_style(mut v, ch_quiet(pal), 11.0, ui.FACE_REGULAR))
+                v.text("sep", "/", ch_text_style(mut v, ch_muted(pal), 10.5, ui.FACE_REGULAR))
+                v.text_box("cwd", ch_truncate_utf8(cwd_raw, 52u64), .Fill, .Hug, v.style(ui.Style {
+                    color: .Some(ch_quiet(pal)), font: ui.Font.aligned(10.5, ui.FACE_MONO, .Left), text_trim: .Cap,
+                }))
             } else {
                 v.spacer("cwd_push", .Fill, .Fixed { pt: 1.0 })
             }
@@ -4162,6 +4599,104 @@ priv fn bt_draw_status_bar(m: BtWinModel, pal: ChPalette, h: f32, mut v: ui.View
     }
 }
 
+priv fn ch_tab_cwd(m: BtWinModel, tab_idx: u64) -> str {
+    if tab_idx >= m.ws.tabs.len() {
+        return "".clone()
+    }
+    let pids: Vec<PaneId> = ly_tab_panes(m.ws.tabs[tab_idx])
+    for pid in pids {
+        if bt_find_pane_idx(m.panes.view_of(), pid) is .Some(pi) {
+            let c: str = m.panes[pi].cwd.trim()
+            if c.len() > 0u64 {
+                return c.clone()
+            }
+        }
+    }
+    "".clone()
+}
+
+/// Vertical tab sidebar: full-height flat rail with tab rows, cwd captions, close buttons and a
+/// footer new-tab control.
+priv fn bt_draw_sidebar(m: BtWinModel, pal: ChPalette, height_pt: f32, mut v: ui.View<BtMsg>) {
+    let panel: ui.Color = ch_panel(pal)
+    let count: str = ch_fmt_u64(m.ws.tabs.len())
+    v.col("bt_sidebar", ui.Box {
+        w: .Fixed { pt: CH_SIDEBAR_W_PT }, h: .Fill,
+        style: v.style(ui.Style {
+            bg: .Some(if pal.is_dark { panel } else { sidebar_fill(pal) }),
+            border: .Some(divider_color(pal)), border_w: HAIRLINE_PT, clip_children: true,
+        }),
+    }) { mut v =>
+        v.row("side_head", ui.Box {
+            h: .Fixed { pt: 40.0 }, align: .Center, gap: 6.0,
+            pad: ui.Insets { left: 14.0, top: 0.0, right: 8.0, bottom: 0.0 },
+        }) { mut v =>
+            v.text_box("side_title", "TABS  ·  ${count}", .Fill, .Hug, v.style(ui.Style {
+                color: .Some(ch_muted(pal)),
+                font: ui.Font { size_pt: 9.5, face: ui.FACE_SEMIBOLD, letter_spacing: 1.2 },
+                text_trim: .Cap,
+            }))
+            ch_bar_button(mut v, "side_new", pal, "plus", "New Tab", .NewTab, 26.0, 10.5, panel, ch_quiet(pal))
+        }
+        ch_hairline_h(mut v, "side_head_line", pal, 0.07)
+        v.scroll("side_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 6.0, top: 6.0, right: 6.0, bottom: 8.0 } }) { mut v =>
+            v.col("side_list", ui.Box.col(2.0)) { mut v =>
+                let i: u64 = 0u64
+                while i < m.ws.tabs.len() {
+                    let active: bool = i == m.ws.active
+                    let label: str = bt_tab_label(m, m.ws.tabs[i], i)
+                    let cwd: str = ch_tab_cwd(m, i)
+                    let row_fill: ui.Color = if active {
+                        filled(pal, panel, FILL_ON)
+                    } else { ui.Color.clear() }
+                    let hover_fill: ui.Color = if active {
+                        filled(pal, panel, FILL_ON_HOVER)
+                    } else { filled(pal, panel, FILL_HOVER) }
+                    v.stack_ix(i, ui.Box {
+                        h: .Fixed { pt: 46.0 },
+                        style: v.style(ui.Style {
+                            corners: .Rounded, radius: 4.0, clip_children: true,
+                            bg: .Some(row_fill), hover_bg: .Some(hover_fill),
+                            pressed_bg: .Some(filled(pal, panel, FILL_PRESS)),
+                        }),
+                    }) { mut v =>
+                        v.on_click(.SelectTab(i))
+                        v.describe(ch_selection(active), "")
+                        v.describe_label(label)
+                        if active {
+                            v.row("side_active_bar", ui.Box {
+                                w: .Fixed { pt: 2.0 }, h: .Fill,
+                                style: v.style(ui.Style { bg: .Some(ch_accent(pal, 1.0)) }),
+                            }) { v => v.decorative() }
+                        }
+                        v.row("side_row", ui.Box {
+                            w: .Fill, h: .Fill, align: .Center, gap: 6.0,
+                            pad: ui.Insets { left: 10.0, top: 0.0, right: 6.0, bottom: 0.0 },
+                        }) { mut v =>
+                            v.col("side_info", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                                v.text_box("side_name", ch_truncate_utf8(label, 24u64), .Fill, .Hug, v.style(ui.Style {
+                                    color: .Some(if active { ch_ink(pal) } else { ch_quiet(pal) }),
+                                    font: ui.Font.aligned(12.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, .Left),
+                                    text_trim: .Cap,
+                                }))
+                                if cwd.len() > 0u64 {
+                                    let shown_cwd: str = ch_sanitize_title(cwd.clone())
+                                    v.text_box("side_cwd", ch_truncate_utf8(shown_cwd, 26u64), .Fill, .Hug, v.style(ui.Style {
+                                        color: .Some(ch_muted(pal)),
+                                        font: ui.Font.aligned(10.0, ui.FACE_MONO, .Left), text_trim: .Cap,
+                                    }))
+                                }
+                            }
+                            ch_bar_button(mut v, "side_close", pal, "xmark", "Close Tab", .CloseTab(i), 22.0, 8.0, row_fill, ch_muted(pal))
+                        }
+                    }
+                    i += 1u64
+                }
+            }
+        }
+    }
+}
+
 /// Renders the complete window tree: root background, chrome bar, split panes, bell flash,
 /// non-blocking toast/config pills, the Terminal Inspector drawer, and any active modal overlay.
 priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
@@ -4178,27 +4713,77 @@ priv fn bt_draw_window(m: BtWinModel, mut v: ui.View<BtMsg>) {
     let avail_h: f32 = if std.f32.is_finite(m.win_h) && m.win_h > bar_h + status_h { m.win_h - bar_h - status_h } else { 0.0 }
     // Translucent regions paint their own ground. Filling the root too would double its opacity.
     let root_background: Option<ui.Color> = if pal.translucent { .None } else { .Some(ch_bg(pal, 1.0)) }
+    let sidebar_w: f32 = if m.sidebar_open && !m.is_quick { CH_SIDEBAR_W_PT } else { 0.0 }
+    let ws_w: f32 = std.f32.max(1.0, avail_w - sidebar_w)
     v.stack("bt_root", ui.Box { style: v.style(ui.Style { bg: root_background, clip_children: true }), w: .Fill, h: .Fill }) { mut v =>
+        if m.bg_image is .Some(bg_id) {
+            if m.bg_w > 0u32 && m.bg_h > 0u32 && avail_w > 0.0 && avail_h > 0.0 {
+                let iw: f32 = m.bg_w.to_f32()
+                let ih: f32 = m.bg_h.to_f32()
+                let wh: f32 = std.f32.max(1.0, (if std.f32.is_finite(m.win_h) { m.win_h } else { 1.0 }))
+                let fit: str = m.cfg.background_image_fit.trim()
+                let bw: f32 = if fit == "stretch" { avail_w } else if fit == "contain" {
+                    let sc: f32 = std.f32.min(avail_w / iw, wh / ih)
+                    iw * sc
+                } else {
+                    let sc: f32 = std.f32.max(avail_w / iw, wh / ih)
+                    iw * sc
+                }
+                let bh: f32 = if fit == "stretch" { wh } else if fit == "contain" {
+                    let sc: f32 = std.f32.min(avail_w / iw, wh / ih)
+                    ih * sc
+                } else {
+                    let sc: f32 = std.f32.max(avail_w / iw, wh / ih)
+                    ih * sc
+                }
+                let op: f32 = if std.f32.is_finite(m.cfg.background_image_opacity) {
+                    ch_clamp_f32(m.cfg.background_image_opacity, 0.0, 1.0)
+                } else { 0.55 }
+                v.row("bt_bg_wrap", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.decorative()
+                    v.image_styled("bt_bg_image", ui.Size { w: bw, h: bh }, bg_id,
+                        v.style(ui.Style { opacity: op }))
+                }
+            }
+        }
         v.col("bt_main", ui.Box.fill()) { mut v =>
             if bar_h > 0.0 {
                 bt_draw_tab_bar(m, pal, bar_h, mut v)
             }
             v.stack("bt_ws_stack", ui.Box.fill()) { mut v =>
-                bt_draw_workspace(m, pal, avail_w, avail_h, mut v)
-                if bar_h <= 0.0 && m.ws.tabs.len() == 1 {
-                    if tab_progress(m, m.ws.tabs[0]) is .Some(prog) {
-                        draw_progress_bar(mut v, "bt_top_prog", ui.Color.clear(), progress_color(pal, prog.state), prog, avail_w)
+                if sidebar_w > 0.0 {
+                    v.row("bt_ws_with_sidebar", ui.Box.fill()) { mut v =>
+                        bt_draw_sidebar(m, pal, avail_h, mut v)
+                        v.stack("bt_ws_main", ui.Box.fill()) { mut v =>
+                            bt_draw_workspace(m, pal, ws_w, avail_h, mut v)
+                            if m.bell_flash {
+                                v.rect("bt_bell_flash", ui.Box {
+                                    h: .Fill,
+                                    style: v.style(ui.Style {
+                                        bg: .Some(if pal.is_dark { ch_white(0.015) } else { shade(0.10) }),
+                                    }),
+                                })
+                                v.decorative()
+                            }
+                        }
                     }
-                }
-                if m.bell_flash {
-                    // A flat veil dims or lifts the whole workspace and leaves the text readable.
-                    v.rect("bt_bell_flash", ui.Box {
-                        h: .Fill,
-                        style: v.style(ui.Style {
-                            bg: .Some(if pal.is_dark { ch_white(0.015) } else { shade(0.10) }),
-                        }),
-                    })
-                    v.decorative()
+                } else {
+                    bt_draw_workspace(m, pal, avail_w, avail_h, mut v)
+                    if bar_h <= 0.0 && m.ws.tabs.len() == 1 {
+                        if tab_progress(m, m.ws.tabs[0]) is .Some(prog) {
+                            draw_progress_bar(mut v, "bt_top_prog", ui.Color.clear(), progress_color(pal, prog.state), prog, avail_w)
+                        }
+                    }
+                    if m.bell_flash {
+                        // A flat veil dims or lifts the whole workspace and leaves the text readable.
+                        v.rect("bt_bell_flash", ui.Box {
+                            h: .Fill,
+                            style: v.style(ui.Style {
+                                bg: .Some(if pal.is_dark { ch_white(0.015) } else { shade(0.10) }),
+                            }),
+                        })
+                        v.decorative()
+                    }
                 }
             }
             if status_h > 0.0 {

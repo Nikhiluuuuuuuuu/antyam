@@ -1,0 +1,68 @@
+/// Session persistence tests: hex path encoding, tree parsing and bounded validation.
+namespace antyam
+
+test "session hex encoding round-trips arbitrary working directories" {
+    for sample in ["/home/user", "C:\\Users\\name\\project", "/tmp/with spaces/and-üñí"] {
+        let enc: str = bt_session_hex(sample)
+        assert enc.len() == sample.len() * 2u64
+        let .Some(dec) = bt_session_unhex(enc) else { assert false; return }
+        assert dec == sample
+    }
+    assert bt_session_unhex("abc") is .None
+    assert bt_session_unhex("zz") is .None
+}
+
+test "session tree parser rebuilds splits, leaf directories and rejects junk" {
+    let src: str = "H420;L2f746d70;V500;L2f;L2f746d702f61;"
+    let nodes: Vec<BtSessNode> = Vec.new<BtSessNode>()
+    let parsed: BtSessParse = bt_session_parse_node(src, 0u64, mut nodes, 0u64)
+    assert parsed.ok && parsed.pos == src.len()
+    assert nodes.len() == 5u64
+    let root = nodes[parsed.node]
+    assert root.kind == 1u8 && (root.ratio - 0.42).abs() < 0.001
+    assert bt_session_leftmost_cwd(nodes.view_of(), parsed.node, 0u64) == "/tmp"
+    let second = nodes[root.second]
+    assert second.kind == 2u8
+    assert bt_session_leftmost_cwd(nodes.view_of(), root.second, 0u64) == "/"
+    let second_second = nodes[second.second]
+    assert second_second.kind == 0u8 && second_second.cwd == "/tmp/a"
+
+    let bad: Vec<BtSessNode> = Vec.new<BtSessNode>()
+    assert !bt_session_parse_node("X123;", 0u64, mut bad, 0u64).ok
+    let bad2: Vec<BtSessNode> = Vec.new<BtSessNode>()
+    assert !bt_session_parse_node("H9999;L;L;", 0u64, mut bad2, 0u64).ok
+    let bad3: Vec<BtSessNode> = Vec.new<BtSessNode>()
+    assert !bt_session_parse_node("Lzz;", 0u64, mut bad3, 0u64).ok
+}
+
+test "session encoder round-trips a live split tree and pane directories" {
+    let m = cht_model()
+    let .Some(new_pane) = ly_split(mut m.ws, .Vertical) else { assert false; return }
+    let panes: Vec<BtPaneEntry> = Vec.new<BtPaneEntry>()
+    let pids: Vec<PaneId> = ly_tab_panes(m.ws.tabs[0u64])
+    let i: u64 = 0u64
+    while i < pids.len() {
+        let e: BtPaneEntry = cht_pane(pids[i])
+        m.panes.push(move e)
+        i += 1u64
+    }
+    assert m.panes.len() == 2u64
+    m.panes[0u64].cwd = "/home/work".clone()
+    m.panes[1u64].cwd = "/tmp/project".clone()
+    let tree: str = bt_session_encode_node(m, m.ws.tabs[0u64].nodes.view_of(), m.ws.tabs[0u64].root, 0u64)
+    let nodes: Vec<BtSessNode> = Vec.new<BtSessNode>()
+    let parsed: BtSessParse = bt_session_parse_node(tree, 0u64, mut nodes, 0u64)
+    assert parsed.ok && parsed.pos == tree.len()
+    assert nodes.len() == 3u64
+    let root = nodes[parsed.node]
+    assert root.kind == 2u8
+    assert bt_session_leftmost_cwd(nodes.view_of(), parsed.node, 0u64) == "/home/work"
+    assert bt_session_leftmost_cwd(nodes.view_of(), root.second, 0u64) == "/tmp/project"
+}
+
+test "session path sits beside the config file and handles separators" {
+    assert bt_session_path("/home/me/.config/antyam/config.toml") == "/home/me/.config/antyam/session.tsv"
+    assert bt_session_path("C:\\Users\\me\\config.toml") == "C:\\Users\\me\\session.tsv"
+    assert bt_session_path("") == ""
+    assert bt_session_path("config.toml") == ""
+}

@@ -249,6 +249,8 @@ priv fn bt_action_name(action: BtAction) -> Option<str> {
         .NewProfile(_) => BtAction.NewProfile(0u64),
         .ConnectHost(_) => BtAction.ConnectHost(0u64),
         .RunSnippet(_) => BtAction.RunSnippet(0u64),
+        .PasteHistory(_) => BtAction.PasteHistory(0u64),
+        .RunLayout(_) => BtAction.RunLayout(0u64),
         .DuplicateTab => BtAction.DuplicateTab,
         .ReopenClosedTab => BtAction.ReopenClosedTab,
         .CloseOtherTabs => BtAction.CloseOtherTabs,
@@ -260,6 +262,7 @@ priv fn bt_action_name(action: BtAction) -> Option<str> {
         .ScrollBottom => BtAction.ScrollBottom,
         .ToggleReadOnly => BtAction.ToggleReadOnly,
         .ToggleFocusMode => BtAction.ToggleFocusMode,
+        .ToggleSidebar => BtAction.ToggleSidebar,
         .SendText(_) => BtAction.SendText(0u64),
     }
     match cli_lookup_action_idx(canonical) {

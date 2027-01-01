@@ -168,6 +168,7 @@ priv fn cfg_clone(cfg: BtConfig) -> BtConfig {
     let profiles: Vec<BtNamedCmd> = cio_clone_named(cfg.profiles.view_of())
     let connections: Vec<BtNamedCmd> = cio_clone_named(cfg.connections.view_of())
     let snippets: Vec<BtNamedCmd> = cio_clone_named(cfg.snippets.view_of())
+    let layouts: Vec<BtNamedCmd> = cio_clone_named(cfg.layouts.view_of())
     BtConfig {
         theme: cfg.theme.clone(),
         font_family: cfg.font_family.clone(),
@@ -198,6 +199,10 @@ priv fn cfg_clone(cfg: BtConfig) -> BtConfig {
         profiles,
         connections,
         snippets,
+        layouts,
+        background_image: cfg.background_image.clone(),
+        background_image_opacity: cfg.background_image_opacity,
+        background_image_fit: cfg.background_image_fit.clone(),
     }
 }
 

@@ -2859,6 +2859,25 @@ priv fn bt_pane_in_active_tab(ws: LyWorkspace, pane_id: PaneId) -> bool {
     ly_find_pane_in_tab(ws.tabs[ws.active], pane_id) is .Some(_)
 }
 
+/// Records text copied from a pane in the per-window paste history (most recent last, max 20).
+priv fn bt_push_paste_history(mut m: BtWinModel, text: str) {
+    if text.len() == 0u64 || text.len() > 8192u64 {
+        return
+    }
+    let i: u64 = 0u64
+    while i < m.paste_history.len() {
+        if m.paste_history[i] == text {
+            let _ = m.paste_history.try_remove(i)
+            break
+        }
+        i += 1u64
+    }
+    m.paste_history.push(text.clone())
+    while m.paste_history.len() > 20u64 {
+        let _ = m.paste_history.try_remove(0u64)
+    }
+}
+
 priv fn bt_palette_copy_push(mut out: Vec<BtPaletteEntry>, e: BtPaletteEntry) {
     out.push(BtPaletteEntry {
         title: e.title.clone(),
@@ -2933,6 +2952,32 @@ priv fn bt_palette_entries_with_dynamic(
             theme_idx: .None,
         })
         si += 1u64
+    }
+    let li: u64 = 0u64
+    while li < m.cfg.layouts.len() {
+        out.push(BtPaletteEntry {
+            title: std.text.concat("Launch layout: ", m.cfg.layouts[li].name.clone()),
+            category: "Layouts".clone(),
+            shortcut: "".clone(),
+            action: .RunLayout(li),
+            theme_idx: .None,
+        })
+        li += 1u64
+    }
+    if m.paste_history.len() > 0u64 {
+        let h: u64 = m.paste_history.len()
+        while h > 0u64 {
+            h -= 1u64
+            let raw: str = m.paste_history[h].clone()
+            let one_line: str = std.text.lines(raw)[0u64].clone()
+            out.push(BtPaletteEntry {
+                title: std.text.concat("Paste: ", ch_truncate_utf8(one_line, 48u64)),
+                category: "Paste History".clone(),
+                shortcut: "".clone(),
+                action: .PasteHistory(h),
+                theme_idx: .None,
+            })
+        }
     }
     let j: u64 = 0u64
     while j < base.len() {
@@ -3082,7 +3127,7 @@ priv fn bt_apply_pane_config(
     apply_metrics: bool,
 ) {
     pane.state.set_custom_theme(move bt_clone_theme(theme), theme_kind)
-    pane.state.bg_alpha = bt_effective_bg_alpha(cfg)
+    pane.state.bg_alpha = bt_pane_bg_alpha(cfg)
     pane.state.cursor_blink_enabled = cfg.cursor_blink
     pane.state.copy_on_select = cfg.copy_on_select
     pane.state.set_option_as_alt(bt_effective_option_as_alt(cfg, platform))
@@ -3097,6 +3142,86 @@ priv fn bt_apply_pane_config(
     pane.state.dirty = true
 }
 
+/// Expands a leading `~/` or `~\\` against HOME/USERPROFILE.
+priv fn bt_expand_tilde(raw: str) -> str needs { std.sys.Env } {
+    let s: str = raw.trim()
+    if s.len() >= 2u64 && s.byte(0u64) == '~' && (s.byte(1u64) == '/' || s.byte(1u64) == '\\') {
+        let home: Option<str> = if std.os.target() is .Windows {
+            std.sys.Env.var_non_empty("USERPROFILE")
+        } else {
+            std.sys.Env.var_non_empty("HOME")
+        }
+        if home is .Some(h) {
+            return std.path.join(h, s[2u64..s.len()].clone())
+        }
+    }
+    s.clone()
+}
+
+/// Loads/decodes/uploades the configured background image; releases the previous texture when
+/// the path changes. Safe to call on every config apply (no-op when path is unchanged).
+priv fn bt_sync_background_image(mut win: BtWin) needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
+    let want: str = win.model.cfg.background_image.trim()
+    if want == win.model.bg_path {
+        return
+    }
+    if win.model.bg_image is .Some(old) {
+        win.sh.release_image(old)
+        win.model.bg_image = .None
+    }
+    win.model.bg_path = want.clone()
+    win.model.bg_w = 0u32
+    win.model.bg_h = 0u32
+    win.model.bg_error = false
+    if want.len() == 0u64 {
+        win.model.dirty = true
+        return
+    }
+    let path: str = bt_expand_tilde(want)
+    let read_res: Result<std.bytes.Bytes, bool> = try {
+        .Ok(std.sys.Fs.read_regular_bounded(path, 40_000_000u64)?)
+    } catch { _ => .Err(true) }
+    let .Ok(bytes) = read_res else {
+        win.model.bg_error = true
+        win.model.dirty = true
+        return
+    }
+    let dec_res: Result<image.Image, bool> = try {
+        .Ok(image.decode(bytes.view_of(), image.Caps.default())?)
+    } catch { _ => .Err(true) }
+    let .Ok(img) = dec_res else {
+        win.model.bg_error = true
+        win.model.dirty = true
+        return
+    }
+    let expect: u64 = img.w.to_u64() * img.h.to_u64() * 4u64
+    if img.w == 0u32 || img.h == 0u32 || img.pixels.len() < expect || expect > 40_000_000u64 {
+        win.model.bg_error = true
+        win.model.dirty = true
+        return
+    }
+    let id: ui.ImageId = win.sh.upload_image(img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+    if !id.is_none() {
+        win.model.bg_image = .Some(id)
+        win.model.bg_w = img.w
+        win.model.bg_h = img.h
+    } else {
+        win.model.bg_error = true
+    }
+    win.model.dirty = true
+}
+
+/// Pane background alpha: slightly translucent when a background image is configured so the
+/// image shows through the terminal grid, otherwise the usual opacity/glass value.
+priv fn bt_pane_bg_alpha(cfg: BtConfig) -> f32 {
+    let base: f32 = bt_effective_bg_alpha(cfg)
+    if cfg.background_image.trim().len() > 0u64 && base > 0.76 {
+        0.76
+    } else {
+        base
+    }
+}
+
 priv fn bt_apply_config_to_win(
     mut win: BtWin,
     cfg: BtConfig,
@@ -3106,7 +3231,7 @@ priv fn bt_apply_config_to_win(
     is_headless: bool,
     force_remeasure: bool,
     now_ns: u64,
-) -> bool needs { ui.WindowHost } {
+) -> bool needs { ui.WindowHost, std.sys.Env, std.sys.Fs } {
     let font_changed: bool = bt_bind_window_fonts(mut win, cfg, now_ns)
     let do_measure: bool = force_remeasure || font_changed
     let metrics: ui.terminal.CellMetrics = if do_measure {
@@ -3152,6 +3277,7 @@ priv fn bt_apply_config_to_win(
         )
         i += 1u64
     }
+    bt_sync_background_image(mut win)
     win.model.dirty = true
     do_measure
 }
@@ -3161,7 +3287,7 @@ priv fn bt_apply_config_all(
     mux: view BtMux,
     now_ns: u64,
     force_remeasure: bool,
-) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.Log } {
+) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.Log, std.sys.Env, std.sys.Fs } {
     let (theme, theme_kind, is_dark) = bt_resolve_active_theme(app.cfg, app.theme_override)
     let i: u64 = 0u64
     while i < app.wins.len() {
@@ -3184,7 +3310,8 @@ priv fn bt_apply_config_all(
 priv fn bt_ws_bounds(m: BtWinModel) -> ui.Rect {
     let bar_h: f32 = bt_chrome_bar_height(m)
     let status_h: f32 = bt_status_bar_height(m)
-    let w: f32 = std.f32.max(1.0, if std.f32.is_finite(m.win_w) { m.win_w } else { 1.0 })
+    let sidebar_w: f32 = if m.sidebar_open && !m.is_quick { CH_SIDEBAR_W_PT } else { 0.0 }
+    let w: f32 = std.f32.max(1.0, (if std.f32.is_finite(m.win_w) { m.win_w } else { 1.0 }) - sidebar_w)
     let h: f32 = std.f32.max(1.0, (if std.f32.is_finite(m.win_h) { m.win_h } else { 1.0 }) - bar_h - status_h)
     ui.Rect { x: 0.0, y: bar_h, w, h }
 }
@@ -3334,6 +3461,7 @@ priv fn bt_dispatch_pane_actions(
                 bt_resize_pty(mut app, mux_id, size, pixels, mux)
             }
             .CopyText(text) => {
+                bt_push_paste_history(mut app.wins[wi].model, text.clone())
                 if from_user {
                     let _ = app.wins[wi].sh.clipboard_write(text)
                 } else {
@@ -3437,7 +3565,7 @@ priv fn bt_spawn_pane(
     let font_size: f32 = ch_clamp_f32(app.cfg.font_size, CFG_MIN_FONT_SIZE.to_f32(), CFG_MAX_FONT_SIZE.to_f32())
     state.set_metrics(metrics, font_size)
     state.set_custom_theme(move theme, theme_kind)
-    state.bg_alpha = bt_effective_bg_alpha(app.cfg)
+    state.bg_alpha = bt_pane_bg_alpha(app.cfg)
     state.cursor_blink_enabled = app.cfg.cursor_blink
     state.copy_on_select = app.cfg.copy_on_select
     state.set_option_as_alt(bt_effective_option_as_alt(app.cfg, app.platform))
@@ -3665,6 +3793,7 @@ priv fn bt_open_window_result(
     bt_apply_glass(mut win, app.cfg, is_dark, theme)
     let pane_h: f32 = std.f32.max(1.0, win.model.win_h - bt_chrome_bar_height(win.model))
     let initial_size: vt.GridSize = metrics.grid_for(win.model.win_w, pane_h)
+    bt_sync_background_image(mut win)
     app.wins.push(move win)
     if bt_spawn_pane(mut app, win_id, first_pane_id, initial_size, cwd, cmd, allow_cwd_fallback, mux, now_ns) is .Err(msg) {
         let prev_sync: bool = app.hotkey_needs_sync
@@ -3704,6 +3833,9 @@ priv fn bt_close_window_force(
     match app.wins.try_remove(wi) {
         .Some(win) => {
             let BtWin { sh, scene, model, .. } = move win
+            if model.bg_image is .Some(bg_id) {
+                sh.release_image(bg_id)
+            }
             let i: u64 = 0u64
             while i < model.panes.len() {
                 if model.panes[i].mux_id != 0u64 {
@@ -4447,7 +4579,7 @@ priv fn bt_set_font_size(
     next_size: f32,
     mux: view BtMux,
     now_ns: u64,
-) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Fs, std.sys.Process, std.Log } {
+) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log } {
     let clamped: f32 = bt_round_2(ch_clamp_f32(next_size, CFG_MIN_FONT_SIZE.to_f32(), CFG_MAX_FONT_SIZE.to_f32()))
     if clamped == app.cfg.font_size {
         return
@@ -5119,6 +5251,36 @@ priv fn bt_exec_action(
                 bt_set_toast(mut app, win_id, "Running ${name}", now_ns)
             }
         }
+        .PasteHistory(idx) => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                if app.wins[wi].model.read_only {
+                    bt_set_toast(mut app, win_id, "Read-only mode is on", now_ns)
+                    return
+                }
+                if idx < app.wins[wi].model.paste_history.len() {
+                    let text: str = app.wins[wi].model.paste_history[idx].clone()
+                    bt_send_focused_input(mut app, win_id, ui.terminal.PaneInput.Paste(text), mux, now_ns)
+                }
+            }
+        }
+        .RunLayout(idx) => {
+            if idx < app.cfg.layouts.len() {
+                let spec: str = app.cfg.layouts[idx].value.clone()
+                let parts: Vec<str> = spec.split(";;")
+                let cwd: str = bt_focused_cwd(app, win_id)
+                let opened: u64 = 0u64
+                for part in parts {
+                    let cmd: str = part.trim()
+                    if cmd.len() > 0u64 {
+                        bt_exec_new_tab_with(mut app, win_id, cwd.clone(), cmd.clone(), mux, now_ns)
+                        opened += 1u64
+                    }
+                }
+                if opened > 0u64 {
+                    bt_set_toast(mut app, win_id, "Launched layout · ${opened} tab(s)", now_ns)
+                }
+            }
+        }
         .DuplicateTab => {
             if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
                 if ly_active_pane(app.wins[wi].model.ws) is .Some(pid) {
@@ -5184,6 +5346,19 @@ priv fn bt_exec_action(
                     bt_set_toast(mut app, win_id, "Read-only mode on — input is blocked", now_ns)
                 } else {
                     bt_set_toast(mut app, win_id, "Read-only mode off", now_ns)
+                }
+            }
+        }
+        .ToggleSidebar => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                app.wins[wi].model.sidebar_open = !app.wins[wi].model.sidebar_open
+                app.wins[wi].model.dirty = true
+                let opened: bool = app.wins[wi].model.sidebar_open
+                bt_sync_window_layout(mut app, win_id, mux, now_ns, false)
+                if opened {
+                    bt_set_toast(mut app, win_id, "Tab sidebar on", now_ns)
+                } else {
+                    bt_set_toast(mut app, win_id, "Tab sidebar off", now_ns)
                 }
             }
         }
@@ -5276,6 +5451,17 @@ priv fn bt_handle_msg(
         .ToggleBroadcast => bt_exec_action(mut app, win_id, BtAction.ToggleBroadcastInput, mux, now_ns),
         .ToggleReadOnly => bt_exec_action(mut app, win_id, BtAction.ToggleReadOnly, mux, now_ns),
         .ToggleFocusMode => bt_exec_action(mut app, win_id, BtAction.ToggleFocusMode, mux, now_ns),
+        .ToggleSidebar => bt_exec_action(mut app, win_id, BtAction.ToggleSidebar, mux, now_ns),
+        .TabDrag { tab, x, commit } => {
+            if commit && bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                let target = bt_tab_drag_target(app.wins[wi].model, x)
+                if target is .Some(to) && to != tab && tab < app.wins[wi].model.ws.tabs.len() {
+                    if ly_move_tab(mut app.wins[wi].model.ws, tab, to) {
+                        app.wins[wi].model.dirty = true
+                    }
+                }
+            }
+        }
         .OpenProfile(idx) => bt_exec_action(mut app, win_id, BtAction.NewProfile(idx), mux, now_ns),
         .ConnectHost(idx) => bt_exec_action(mut app, win_id, BtAction.ConnectHost(idx), mux, now_ns),
         .RunSnippet(idx) => bt_exec_action(mut app, win_id, BtAction.RunSnippet(idx), mux, now_ns),
@@ -5297,6 +5483,60 @@ priv fn bt_handle_msg(
                 bt_persist_field(mut app, win_id, "accent_color", hex.clone(), true, now_ns)
                 bt_apply_config_all(mut app, mux, now_ns, false)
                 bt_set_toast(mut app, win_id, "Accent: ${nm}", now_ns)
+            }
+        }
+        .PickBackgroundImage => {
+            let exts: Vec<str> = Vec.new<str>()
+            for e in ["png", "jpg", "jpeg", "webp", "gif", "bmp", "ppm", "qoi", "tga"] {
+                exts.push(e.clone())
+            }
+            let opts: ui.desktop.OpenFileOptions = ui.desktop.OpenFileOptions {
+                title: .Some("Choose background image"),
+                can_choose_files: true,
+                allowed_extensions: move exts,
+            }
+            let picked: Option<Vec<str>> = try { ui.desktop.open_files(opts)? } catch { _ => .None }
+            if picked is .Some(list) {
+                if list.len() > 0u64 {
+                    let path: str = list[0u64].clone()
+                    app.cfg.background_image = path.clone()
+                    bt_persist_field(mut app, win_id, "background_image", path.clone(), true, now_ns)
+                    bt_apply_config_all(mut app, mux, now_ns, false)
+                    let mut_failed: bool = false
+                    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                        mut_failed = app.wins[wi].model.bg_error
+                    }
+                    if mut_failed {
+                        bt_set_toast(mut app, win_id, "Could not decode background image", now_ns)
+                    } else {
+                        bt_set_toast(mut app, win_id, "Background image updated", now_ns)
+                    }
+                }
+            }
+        }
+        .ClearBackgroundImage => {
+            if app.cfg.background_image.len() > 0u64 {
+                app.cfg.background_image = ""
+                bt_persist_field(mut app, win_id, "background_image", "", true, now_ns)
+                bt_apply_config_all(mut app, mux, now_ns, false)
+                bt_set_toast(mut app, win_id, "Background image cleared", now_ns)
+            }
+        }
+        .SetBgImageOpacity(val) => {
+            let next: f32 = bt_round_2(ch_clamp_f32(val, 0.05, 1.0))
+            if next != app.cfg.background_image_opacity {
+                app.cfg.background_image_opacity = next
+                bt_persist_field(mut app, win_id, "background_image_opacity", bt_fmt_f32_toml(next), false, now_ns)
+                bt_apply_config_all(mut app, mux, now_ns, false)
+            }
+        }
+        .SetBgFit(idx) => {
+            let fit: str = if idx == 1u64 { "contain" } else if idx == 2u64 { "stretch" } else { "cover" }
+            if fit != app.cfg.background_image_fit {
+                app.cfg.background_image_fit = fit.clone()
+                bt_persist_field(mut app, win_id, "background_image_fit", fit.clone(), true, now_ns)
+                bt_apply_config_all(mut app, mux, now_ns, false)
+                bt_set_toast(mut app, win_id, "Background fit: ${fit}", now_ns)
             }
         }
         .CheckForUpdates => bt_request_update_check(mut app, win_id, now_ns),
@@ -5436,6 +5676,12 @@ priv fn bt_handle_msg(
             app.cfg.confirm_close = !app.cfg.confirm_close
             let raw: str = if app.cfg.confirm_close { "true" } else { "false" }
             bt_persist_field(mut app, win_id, "confirm_close", raw, false, now_ns)
+            bt_apply_config_all(mut app, mux, now_ns, false)
+        }
+        .ToggleRestoreSession => {
+            app.cfg.restore_session = !app.cfg.restore_session
+            let raw: str = if app.cfg.restore_session { "true" } else { "false" }
+            bt_persist_field(mut app, win_id, "restore_session", raw, false, now_ns)
             bt_apply_config_all(mut app, mux, now_ns, false)
         }
         .ToggleBellVisual => {
@@ -7141,6 +7387,15 @@ priv fn bt_run_headless_demo(
                 app.wins[wi].model.dirty = true
             }
         }
+        .Sidebar => {
+            if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+                app.wins[wi].model.sidebar_open = true
+                app.wins[wi].model.dirty = true
+                let _ = ly_new_tab(mut app.wins[wi].model.ws)
+            }
+            bt_exec_new_tab(mut app, win_id, mux, now0)
+            bt_sync_window_layout(mut app, win_id, mux, now0, true)
+        }
         .Profiles | .Connections | .Snippets | .Features => {
             if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
                 let tab: BtSettingsTab = match parsed.headless_mode {
@@ -7189,12 +7444,29 @@ priv fn bt_run_app_inner(
     }
     let init_cmd: str = app.initial_cmd.clone()
     let init_cwd: str = app.initial_cwd.clone()
-    let first_id: u64 = match bt_open_window_result(mut app, mux, false, parsed.cols, parsed.rows, init_cwd, init_cmd, false, now0) {
+    let want_restore: bool = app.cfg.restore_session && !app.is_demo && !app.is_headless
+        && app.initial_cmd.is_empty() && app.initial_cwd.is_empty()
+    let restored: Option<BtSessWindow> = if want_restore {
+        bt_session_load(app.cfg_store.path)
+    } else {
+        .None
+    }
+    let first_cwd: str = match restored {
+        .Some(sess) => bt_session_leftmost_cwd(sess.tabs[0u64].nodes.view_of(), sess.tabs[0u64].root, 0u64),
+        .None => init_cwd.clone(),
+    }
+    let first_id: u64 = match bt_open_window_result(mut app, mux, false, parsed.cols, parsed.rows, first_cwd, init_cmd, false, now0) {
         .Ok(id) => id,
         .Err(msg) => {
             bt_write_fatal_stderr("ghostty: ${msg}\n")
             return 1u8
         }
+    }
+    match restored {
+        .Some(sess) => {
+            bt_session_restore(mut app, first_id, sess, mux, now0)
+        }
+        .None => {}
     }
     if bt_find_win_idx(app.wins.view_of(), first_id) is .Some(wi) {
         if app.initial_cmd.len() > 0u64 && app.wins[wi].model.panes.len() > 0u64 {
@@ -7204,6 +7476,7 @@ priv fn bt_run_app_inner(
         bt_sync_win_titlebar(mut app.wins[wi])
     }
     bt_sync_hotkey(mut app, mux, now0)
+    let last_session_ns: u64 = now0
     while !app.quitting && app.wins.len() > 0u64 {
         app.quit_prompted_this_tick = false
         let now_ns: u64 = std.sys.Clock.now()
@@ -7290,7 +7563,12 @@ priv fn bt_run_app_inner(
             bt_drain_win_msgs(mut app, wid, mux, post_ns)
         }
         bt_reconcile_hotkey_and_liveness(mut app, mux, post_ns)
+        if dm_elapsed_ns(last_session_ns, post_ns) >= 30_000_000_000u64 {
+            last_session_ns = post_ns
+            bt_session_save(mut app)
+        }
     }
+    bt_session_save(mut app)
     bt_close_all(mut app, mux)
     dm_finish_cmd_exit_code(true, app.initial_cmd_exit_code)
 }

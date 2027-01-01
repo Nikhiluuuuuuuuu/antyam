@@ -83,11 +83,11 @@ test "every built-in theme name resolves across case and ASCII padding with vali
 
 test "Antyam Dark and Antyam Light are the signature palettes and Catppuccin Mocha matches palette" {
     let ad = btt_must_theme("Antyam Dark")
-    assert ad.bg == btt_rgb(0x0Au8, 0x0Du8, 0x13u8)
-    assert ad.cursor == btt_rgb(0xFFu8, 0x6Bu8, 0x5Eu8)
+    assert ad.bg == btt_rgb(0x12u8, 0x11u8, 0x0Fu8)
+    assert ad.cursor == btt_rgb(0xFFu8, 0x6Bu8, 0x4Au8)
     let al = btt_must_theme("Antyam Light")
-    assert al.bg == btt_rgb(0xF7u8, 0xF8u8, 0xFBu8)
-    assert al.fg == btt_rgb(0x1Cu8, 0x22u8, 0x30u8)
+    assert al.bg == btt_rgb(0xF7u8, 0xF4u8, 0xEEu8)
+    assert al.fg == btt_rgb(0x1Cu8, 0x19u8, 0x17u8)
 
     let mocha: ui.terminal.Theme = btt_must_theme("Catppuccin Mocha")
     assert mocha.bg == btt_rgb(0x1Eu8, 0x1Eu8, 0x2Eu8)

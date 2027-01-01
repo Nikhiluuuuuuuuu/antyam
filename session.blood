@@ -1,0 +1,350 @@
+/// Session persistence: saves the primary window's tabs, split tree and per-pane working
+/// directories to `session.tsv` beside the config, and restores them on the next launch.
+/// Processes are not kept alive across restarts; each restored pane gets a fresh shell in its
+/// previous directory.
+namespace antyam
+
+priv const BT_SESSION_MAX_BYTES: u64 = 262_144u64
+priv const BT_SESSION_MAX_TABS: u64 = 32u64
+priv const BT_SESSION_MAX_NODES: u64 = 256u64
+priv const BT_SESSION_MAX_DEPTH: u64 = 64u64
+
+priv fn bt_session_hex(s: str) -> str {
+    let digits: str = "0123456789abcdef"
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len() * 2u64 + 1u64)
+    let i: u64 = 0u64
+    while i < s.len() {
+        let b: u8 = s.byte(i)
+        let hi: u64 = (b >> 4u8).to_u64()
+        let lo: u64 = (b & 0x0Fu8).to_u64()
+        out.push_byte(digits.byte(hi))
+        out.push_byte(digits.byte(lo))
+        i += 1u64
+    }
+    out.into_str_lossy()
+}
+
+priv fn bt_session_hex_val(b: u8) -> i32 {
+    if b >= '0' && b <= '9' { return (b - '0').to_i32() }
+    if b >= 'a' && b <= 'f' { return (b - 'a').to_i32() + 10 }
+    if b >= 'A' && b <= 'F' { return (b - 'A').to_i32() + 10 }
+    -1
+}
+
+priv fn bt_session_unhex(s: str) -> Option<str> {
+    if (s.len() % 2u64) != 0u64 { return .None }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len() / 2u64 + 1u64)
+    let i: u64 = 0u64
+    while i < s.len() {
+        let hi: i32 = bt_session_hex_val(s.byte(i))
+        let lo: i32 = bt_session_hex_val(s.byte(i + 1u64))
+        if hi < 0 || lo < 0 { return .None }
+        out.push_byte((hi * 16 + lo).to_u8())
+        i += 2u64
+    }
+    .Some(out.into_str_lossy())
+}
+
+priv fn bt_session_pane_cwd(m: BtWinModel, pane: PaneId) -> str {
+    if bt_find_pane_idx(m.panes.view_of(), pane) is .Some(pi) {
+        let c: str = m.panes[pi].cwd.trim()
+        if c.len() > 0u64 { return c.clone() }
+    }
+    "".clone()
+}
+
+/// Preorder tree encoding: `L<hexcwd>;` for a leaf, `H<permille>;` / `V<permille>;` followed by
+/// the first and second subtrees for a split. No whitespace, so each tab fits on one line.
+priv fn bt_session_encode_node(
+    m: BtWinModel,
+    nodes: [LyNode],
+    idx: u64,
+    depth: u64,
+) -> str {
+    if depth > BT_SESSION_MAX_DEPTH || idx >= nodes.len() {
+        return "L;".clone()
+    }
+    match nodes[idx] {
+        LyNode.Leaf { pane } => {
+            std.text.concat("L", std.text.concat(bt_session_hex(bt_session_pane_cwd(m, pane)), ";"))
+        }
+        LyNode.Split { dir, ratio, first, second } => {
+            let mark: str = if dir is SplitDir.Horizontal { "H" } else { "V" }
+            let clamped: f32 = std.f32.min(0.95, std.f32.max(0.05, ratio))
+            let perm: u64 = (clamped * 1000.0 + 0.5).to_u64()
+            let head: str = std.text.concat(mark, std.text.concat("${perm}", ";"))
+            let left: str = bt_session_encode_node(m, nodes, first, depth + 1u64)
+            let right: str = bt_session_encode_node(m, nodes, second, depth + 1u64)
+            std.text.concat(head, std.text.concat(left, right))
+        }
+    }
+}
+
+priv fn bt_session_path(cfg_path: str) -> str {
+    let p: str = cfg_path.trim()
+    if p.is_empty() { return "" }
+    let i: u64 = p.len()
+    while i > 0u64 {
+        let b: u8 = p.byte(i - 1u64)
+        if b == '/' || b == '\\' {
+            if i <= 1u64 { return "" }
+            return std.text.concat(p[0u64..i], "session.tsv")
+        }
+        i -= 1u64
+    }
+    ""
+}
+
+/// Saves the primary non-quick window when session restore is enabled. Called on shutdown and
+/// periodically by the event loop. Silent on filesystem failures — a session is a convenience.
+priv fn bt_session_save(mut app: BtApp) needs { std.sys.Fs } {
+    if app.is_demo || app.is_headless || !app.cfg.restore_session { return }
+    let path: str = bt_session_path(app.cfg_store.path)
+    if path.is_empty() { return }
+    let picked: Option<u64> = .None
+    let i: u64 = 0u64
+    while i < app.wins.len() {
+        if !app.wins[i].model.is_quick && app.wins[i].model.ws.tabs.len() > 0u64 {
+            picked = .Some(i)
+            break
+        }
+        i += 1u64
+    }
+    let .Some(wi) = picked else { return }
+    let m: BtWinModel = app.wins[wi].model
+    if m.ws.tabs.len() > BT_SESSION_MAX_TABS { return }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(1024u64)
+    out.push_str("ANTYAM_SESSION 1\n")
+    out.push_str("ACTIVE ")
+    out.push_u64(m.ws.active)
+    out.push_byte('\n')
+    let t: u64 = 0u64
+    while t < m.ws.tabs.len() {
+        let tree: str = bt_session_encode_node(m, m.ws.tabs[t].nodes.view_of(), m.ws.tabs[t].root, 0u64)
+        out.push_str("TAB ")
+        out.push_str(tree)
+        out.push_byte('\n')
+        t += 1u64
+    }
+    if out.len() > BT_SESSION_MAX_BYTES { return }
+    let text: str = out.into_str_lossy()
+    let saved: Result<(), std.sys.IoError> = try { .Ok(std.sys.write_text(path, text)?) } catch { err => .Err(err) }
+    let _ = saved
+}
+
+priv struct BtSessNode {
+    priv kind: u8,
+    priv ratio: f32,
+    priv first: u64,
+    priv second: u64,
+    priv depth: u64,
+    priv cwd: str,
+}
+
+priv struct BtSessTab {
+    priv root: u64,
+    priv nodes: Vec<BtSessNode>,
+}
+
+priv struct BtSessWindow {
+    priv active: u64,
+    priv tabs: Vec<BtSessTab>,
+}
+
+priv struct BtSessParse {
+    priv node: u64,
+    priv pos: u64,
+    priv ok: bool,
+}
+
+priv fn bt_session_parse_u64(s: str, pos: u64) -> (u64, u64, bool) {
+    let p: u64 = pos
+    let val: u64 = 0u64
+    let any: bool = false
+    while p < s.len() {
+        let b: u8 = s.byte(p)
+        if b < '0' || b > '9' { break }
+        if val > 1_000_000u64 { return (0u64, p, false) }
+        val = val * 10u64 + (b - '0').to_u64()
+        any = true
+        p += 1u64
+    }
+    (val, p, any)
+}
+
+priv fn bt_session_parse_node(
+    src: str,
+    pos: u64,
+    mut nodes: Vec<BtSessNode>,
+    depth: u64,
+) -> BtSessParse {
+    if pos >= src.len() || depth > BT_SESSION_MAX_DEPTH || nodes.len() >= BT_SESSION_MAX_NODES {
+        return BtSessParse { node: 0u64, pos, ok: false }
+    }
+    let mark: u8 = src.byte(pos)
+    let p0: u64 = pos + 1u64
+    let semi: u64 = std.text.find_byte_in(src, p0, src.len(), ';')
+    if semi >= src.len() {
+        return BtSessParse { node: 0u64, pos, ok: false }
+    }
+    if mark == 'L' {
+        let .Some(cwd) = bt_session_unhex(src[p0..semi]) else {
+            return BtSessParse { node: 0u64, pos, ok: false }
+        }
+        let idx: u64 = nodes.len()
+        nodes.push(BtSessNode { kind: 0u8, ratio: 0.5, first: 0u64, second: 0u64, depth, cwd })
+        return BtSessParse { node: idx, pos: semi + 1u64, ok: true }
+    }
+    if mark != 'H' && mark != 'V' {
+        return BtSessParse { node: 0u64, pos, ok: false }
+    }
+    let (perm, p1, digits_ok) = bt_session_parse_u64(src, p0)
+    if !digits_ok || p1 != semi || perm < 50u64 || perm > 950u64 {
+        return BtSessParse { node: 0u64, pos, ok: false }
+    }
+    let idx: u64 = nodes.len()
+    nodes.push(BtSessNode { kind: if mark == 'H' { 1u8 } else { 2u8 }, ratio: perm.to_f32() / 1000.0,
+        first: 0u64, second: 0u64, depth, cwd: "" })
+    let left: BtSessParse = bt_session_parse_node(src, semi + 1u64, mut nodes, depth + 1u64)
+    if !left.ok { return BtSessParse { node: 0u64, pos: src.len(), ok: false } }
+    let right: BtSessParse = bt_session_parse_node(src, left.pos, mut nodes, depth + 1u64)
+    if !right.ok { return BtSessParse { node: 0u64, pos: src.len(), ok: false } }
+    if idx < nodes.len() {
+        nodes[idx].first = left.node
+        nodes[idx].second = right.node
+    }
+    BtSessParse { node: idx, pos: right.pos, ok: true }
+}
+
+/// Loads and validates a saved session. Returns `.None` when the file is missing, malformed, or
+/// larger than the bounded read limit so startup always falls back to a plain window.
+priv fn bt_session_load(cfg_path: str) -> Option<BtSessWindow> needs { std.sys.Fs } {
+    let path: str = bt_session_path(cfg_path)
+    if path.is_empty() { return .None }
+    let read_res: Result<std.bytes.Bytes, std.sys.IoError> = try {
+        .Ok(std.sys.Fs.read_regular_bounded(path, BT_SESSION_MAX_BYTES)?)
+    } catch { err => .Err(err) }
+    let bytes: std.bytes.Bytes = match read_res {
+        .Ok(b) => b,
+        .Err(_) => return .None,
+    }
+    let src: str = std.text.from_utf8_slice(bytes.view_of()) ?? ""
+    let first_nl: u64 = std.text.find_byte_in(src, 0u64, src.len(), '\n')
+    if first_nl >= src.len() || src[0u64..first_nl].trim() != "ANTYAM_SESSION 1" {
+        return .None
+    }
+    let tabs: Vec<BtSessTab> = Vec.new<BtSessTab>()
+    let active: u64 = 0u64
+    let pos: u64 = first_nl + 1u64
+    while pos < src.len() && tabs.len() <= BT_SESSION_MAX_TABS {
+        let nl: u64 = std.text.find_byte_in(src, pos, src.len(), '\n')
+        let line: str = src[pos..nl].trim()
+        if line.len() > 0u64 {
+            if line.starts_with("ACTIVE ") {
+                let (val, _, ok) = bt_session_parse_u64(line, 7u64)
+                if ok { active = val }
+            } else if line.starts_with("TAB ") {
+                let nodes: Vec<BtSessNode> = Vec.new<BtSessNode>()
+                let parsed: BtSessParse = bt_session_parse_node(line, 4u64, mut nodes, 0u64)
+                if !parsed.ok || parsed.pos != line.len() || nodes.len() == 0u64 {
+                    return .None
+                }
+                tabs.push(BtSessTab { root: parsed.node, nodes })
+            }
+        }
+        if nl >= src.len() { break }
+        pos = nl + 1u64
+    }
+    if tabs.len() == 0u64 || tabs.len() > BT_SESSION_MAX_TABS { return .None }
+    let active_clamped: u64 = if active < tabs.len() { active } else { 0u64 }
+    .Some(BtSessWindow { active: active_clamped, tabs })
+}
+
+/// First leaf in a serialized subtree — the directory used when its pane is spawned.
+priv fn bt_session_leftmost_cwd(nodes: [BtSessNode], idx: u64, depth: u64) -> str {
+    if idx >= nodes.len() || depth > BT_SESSION_MAX_DEPTH { return "".clone() }
+    let n: BtSessNode = nodes[idx]
+    if n.kind == 0u8 { return n.cwd.clone() }
+    bt_session_leftmost_cwd(nodes, n.first, depth + 1u64)
+}
+
+/// Walks a serialized tab tree and recreates its split topology, spawning fresh shells in each
+/// pane's saved working directory. `pane` is the existing pane that represents this subtree root.
+priv fn bt_session_replay(
+    mut app: BtApp,
+    win_id: u64,
+    pane: PaneId,
+    nodes: [BtSessNode],
+    idx: u64,
+    mux: view BtMux,
+    now_ns: u64,
+    depth: u64,
+) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
+    if idx >= nodes.len() || depth > BT_SESSION_MAX_DEPTH { return }
+    let n: BtSessNode = nodes[idx]
+    if n.kind == 0u8 { return }
+    let dir: SplitDir = if n.kind == 1u8 { SplitDir.Horizontal } else { SplitDir.Vertical }
+    let .Some(wi) = bt_find_win_idx(app.wins.view_of(), win_id) else { return }
+    let _ = ly_focus_pane(mut app.wins[wi].model.ws, pane)
+    let .Some(new_pane) = ly_split(mut app.wins[wi].model.ws, dir) else { return }
+    let cwd: str = bt_session_leftmost_cwd(nodes, n.second, 0u64)
+    let rect: ui.Rect = bt_pane_rect_for(app.wins[wi].model, new_pane)
+    let metrics: ui.terminal.CellMetrics = bt_measure_metrics(app.wins[wi].sh, app.cfg, app.wins[wi].reg_face, app.is_headless)
+    let size: vt.GridSize = metrics.grid_for(rect.w, rect.h)
+    let cmd: str = bt_default_profile_cmd(app)
+    if bt_spawn_pane(mut app, win_id, new_pane, size, cwd, cmd, true, mux, now_ns) is .Err(_) {
+        if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi2) {
+            let _ = ly_close_pane(mut app.wins[wi2].model.ws, new_pane)
+        }
+        return
+    }
+    bt_session_replay(mut app, win_id, pane, nodes, n.first, mux, now_ns, depth + 1u64)
+    bt_session_replay(mut app, win_id, new_pane, nodes, n.second, mux, now_ns, depth + 1u64)
+}
+
+/// Restores extra tabs and the split tree into the freshly opened primary window. The first tab's
+/// first pane already exists from window creation and receives its saved directory at spawn time.
+priv fn bt_session_restore(
+    mut app: BtApp,
+    win_id: u64,
+    sess: BtSessWindow,
+    mux: view BtMux,
+    now_ns: u64,
+) needs { ui.WindowHost, ui.desktop.Host, pty.PtySys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots, http.HostLookup, tls.Tls } {
+    let tab_nodes: Vec<BtSessTab> = sess.tabs
+    let t: u64 = 0u64
+    while t < tab_nodes.len() {
+        if bt_find_win_idx(app.wins.view_of(), win_id) is .None { return }
+        let wi: u64 = bt_find_win_idx(app.wins.view_of(), win_id) ?? 0u64
+        let first_pane: Option<PaneId> = if t == 0u64 {
+            ly_active_pane(app.wins[wi].model.ws)
+        } else {
+            if ly_select_tab(mut app.wins[wi].model.ws, t - 1u64) {
+                let .Some(np) = ly_new_tab(mut app.wins[wi].model.ws) else { break }
+                let nodes: [BtSessNode] = tab_nodes[t].nodes.view_of()
+                let cwd: str = bt_session_leftmost_cwd(nodes, tab_nodes[t].root, 0u64)
+                let bounds: ui.Rect = bt_ws_bounds(app.wins[wi].model)
+                let metrics: ui.terminal.CellMetrics = bt_measure_metrics(app.wins[wi].sh, app.cfg, app.wins[wi].reg_face, app.is_headless)
+                let size: vt.GridSize = metrics.grid_for(bounds.w, bounds.h)
+                let cmd: str = bt_default_profile_cmd(app)
+                if bt_spawn_pane(mut app, win_id, np, size, cwd, cmd, true, mux, now_ns) is .Err(_) {
+                    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi2) {
+                        let _ = ly_close_pane(mut app.wins[wi2].model.ws, np)
+                    }
+                    break
+                }
+                .Some(np)
+            } else { .None }
+        }
+        if first_pane is .Some(p0) {
+            let nodes: [BtSessNode] = tab_nodes[t].nodes.view_of()
+            bt_session_replay(mut app, win_id, p0, nodes, tab_nodes[t].root, mux, now_ns, 0u64)
+        }
+        t += 1u64
+    }
+    if bt_find_win_idx(app.wins.view_of(), win_id) is .Some(wi) {
+        let _ = ly_select_tab(mut app.wins[wi].model.ws, sess.active)
+        app.wins[wi].model.dirty = true
+    }
+    bt_sync_window_layout(mut app, win_id, mux, now_ns, false)
+}
