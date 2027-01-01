@@ -113,9 +113,9 @@ priv fn up_asset_candidates() -> Vec<str> {
     let cpu: std.os.CpuArch = std.os.host_cpu()
     if os is .Windows {
         if cpu is .Aarch64 {
-            out.push("Antyam-windows-arm64.exe")
+            out.push("Antyam-windows-arm64-update.exe")
         }
-        out.push("Antyam-windows-x64.exe")
+        out.push("Antyam-windows-update.exe")
     } else if os is .Linux {
         if cpu is .Aarch64 {
             out.push("Antyam-linux-aarch64")

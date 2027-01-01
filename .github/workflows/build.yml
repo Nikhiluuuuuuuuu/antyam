@@ -106,7 +106,7 @@ jobs:
         run: |
           mkdir dist -Force | Out-Null
           blood build --release --opt s --lto thin antyam.main -o dist/antyam-windows-x64.exe
-          Copy-Item dist/antyam-windows-x64.exe dist/Antyam-windows-x64.exe
+          Copy-Item dist/antyam-windows-x64.exe dist/Antyam-windows-update.exe
           $stage = "dist/antyam-windows"
           Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
           New-Item -ItemType Directory $stage | Out-Null
@@ -117,7 +117,7 @@ jobs:
         with:
           name: Antyam-windows-exe
           path: |
-            dist/Antyam-windows-x64.exe
+            dist/Antyam-windows-update.exe
             dist/Antyam-windows-x64.zip
 
   windows-installers:
