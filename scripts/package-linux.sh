@@ -15,7 +15,6 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 STAGE="$TMP/$NAME"
 mkdir -p "$STAGE"
-rm -rf "dist/$NAME"
 cp "$BIN" "$STAGE/antyam"
 cp packaging/linux/install.sh "$STAGE/install.sh"
 cp packaging/linux/antyam.desktop "$STAGE/antyam.desktop"
