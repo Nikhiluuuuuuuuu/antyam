@@ -1,0 +1,108 @@
+# Builds release artifacts on Linux, macOS and Windows.
+# Triggered manually or by pushing a version tag (v*). No secrets are required.
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang libwayland-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev \
+            libxcb-randr0-dev libharfbuzz-dev libfontconfig-dev libfreetype-dev \
+            libdbus-1-dev libvulkan-dev pkg-config unzip
+      - name: Install wgpu-native
+        run: |
+          mkdir -p "$HOME/.local/wgpu-native"
+          curl -fsSL -o /tmp/wgpu.zip https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+          unzip -q /tmp/wgpu.zip -d /tmp/wgpu
+          SRC=$(dirname "$(find /tmp/wgpu -name wgpu.h | head -1)")/..
+          cp -r "$SRC/include" "$SRC/lib" "$HOME/.local/wgpu-native/"
+          mkdir -p "$HOME/.local/wgpu-native/bin"
+          cat > "$HOME/.local/wgpu-native/bin/wgpu-clang" <<'EOF'
+          #!/usr/bin/env bash
+          prefix="$HOME/.local/wgpu-native"
+          exec clang -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" "$@"
+          EOF
+          chmod +x "$HOME/.local/wgpu-native/bin/wgpu-clang"
+      - name: Install Blood 0.0.30
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh | sh -s -- --version 0.0.30
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Check and test
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          export BLOOD_CC="$HOME/.local/wgpu-native/bin/wgpu-clang"
+          blood check
+          blood test
+      - name: Build Linux release
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          export BLOOD_CC="$HOME/.local/wgpu-native/bin/wgpu-clang"
+          mkdir -p dist
+          blood build --release ghostty.main -o dist/ghostty-linux
+          scripts/package-linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ghostty-Blood-linux-x64
+          path: dist/Ghostty-Blood-linux-*.tar.gz
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.30
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh | sh -s -- --version 0.0.30
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build macOS app bundle
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          blood check
+          blood test
+          scripts/build-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ghostty-Blood-macOS
+          path: dist/Ghostty-Blood-macOS.zip
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.30
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.ps1" -OutFile "$env:TEMP\install-blood.ps1"
+          & "$env:TEMP\install-blood.ps1" -Version 0.0.30
+          $bin = Join-Path $HOME ".local\bin"
+          if (Test-Path $bin) { $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append }
+      - name: Check and test
+        shell: pwsh
+        run: |
+          blood check
+          blood test
+      - name: Build Windows release
+        shell: pwsh
+        run: |
+          mkdir dist -Force | Out-Null
+          blood build --release ghostty.main -o dist/ghostty-windows-x64.exe
+          $stage = "dist/ghostty-blood"
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory $stage | Out-Null
+          Copy-Item dist/ghostty-windows-x64.exe "$stage/ghostty.exe"
+          Copy-Item packaging/windows/install.ps1, packaging/windows/uninstall.ps1, README.md, NOTICE.md, LICENSE $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath dist/Ghostty-Blood-windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ghostty-Blood-windows-x64
+          path: dist/Ghostty-Blood-windows-x64.zip

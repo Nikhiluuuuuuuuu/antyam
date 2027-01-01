@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Ghostty Blood
+GenericName=Terminal
+Comment=Ghostty-compatible terminal emulator written in Blood
+Exec=ghostty %U
+Icon=ghostty-blood
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=terminal;shell;console;ghostty;blood;
+StartupNotify=true
+StartupWMClass=ghostty-blood

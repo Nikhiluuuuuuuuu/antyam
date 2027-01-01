@@ -1,0 +1,89 @@
+/// Conformance corpus for Ghostty Blood: replays Ghostty-relevant terminal sequences
+/// (SGR colors/attributes, OSC title/cwd/hyperlinks/prompts, alternate screen, DECSC/DECRC,
+/// DEC 2026 synchronized output, reflow on resize, wide/combining graphemes, search, and
+/// device/clipboard queries) through `pkg/vt` and asserts the resulting screen state.
+/// This is the local gate for VT fidelity; see README "Verification" for how to extend it
+/// with recorded Ghostty/ConPTY traces.
+namespace ghostty
+
+test "conformance: SGR truecolor, 256-color, attributes, and underline styles" {
+    let t: vt.Terminal = vt.Terminal.new(4u64, 40u64)
+    t.feed_str("\x1b[1;38;2;255;85;0;48;5;236mA\x1b[0m\x1b[4:3mB\x1b[0m\x1b[7;3mC\x1b[0m")
+    assert t.row_text(0u64) == "ABC"
+    let a: vt.Style = t.style_at(0u64, 0u64)
+    assert (a.attrs & vt.ATTR_BOLD) != 0u16
+    assert vt.Color.from_packed(a.fg) == vt.Color.Rgb { r: 255u8, g: 85u8, b: 0u8 }
+    assert vt.Color.from_packed(a.bg) == vt.Color.Indexed(236u8)
+    let b: vt.Style = t.style_at(0u64, 1u64)
+    assert b.underline == vt.Underline.Curly
+    let c: vt.Style = t.style_at(0u64, 2u64)
+    assert (c.attrs & vt.ATTR_REVERSE) != 0u16
+    assert (c.attrs & vt.ATTR_ITALIC) != 0u16
+}
+
+test "conformance: OSC 0 title, OSC 7 cwd, OSC 8 hyperlinks, OSC 133 prompts" {
+    let t: vt.Terminal = vt.Terminal.new(6u64, 60u64)
+    t.feed_str("\x1b]0;ghostty conformance\x07\x1b]7;file:///tmp/ghostty-demo\x07")
+    assert t.title() == "ghostty conformance"
+    assert t.cwd().contains("ghostty-demo")
+    t.feed_str("\x1b]133;A\x07$ \x1b]133;B\x07printf hi\x1b]133;C\x07\r\nhello\r\n\x1b]133;D;0\x07")
+    assert t.prompt_marks_len() >= 1u64
+    t.feed_str("\x1b[H\x1b[2K\x1b]8;id=docs;https://ghostty.org/docs\x07link\x1b]8;;\x07")
+    let .Some(link) = t.hyperlink_at(0u64, 0u64) else {
+        assert false
+        return
+    }
+    assert link.uri == "https://ghostty.org/docs"
+    assert link.id == "docs"
+    assert t.row_text(0u64) == "link"
+}
+
+test "conformance: alt screen, cursor save/restore, synchronized output, reflow resize" {
+    let t: vt.Terminal = vt.Terminal.new(3u64, 10u64)
+    t.feed_str("0123456789ABCDEF")
+    assert t.row_text(0u64) == "0123456789"
+    assert t.row_text(1u64).starts_with("ABCDEF")
+    assert t.row_wrapped(0u64)
+    let saved: vt.Cursor = t.cursor()
+    t.feed_str("\x1b7\x1b[?1049hALT\x1b[?1049l\x1b8")
+    assert !t.is_alt_screen()
+    assert t.row_text(0u64) == "0123456789"
+    assert t.cursor().row == saved.row
+    assert t.cursor().col == saved.col
+    t.feed_str("\x1b[?2026h")
+    assert t.modes().sync_output
+    t.feed_str("\x1b[?2026l")
+    assert !t.modes().sync_output
+    t.resize(3u64, 20u64)
+    assert t.cols() == 20u64
+    assert t.row_text(0u64) == "0123456789ABCDEF"
+}
+
+test "conformance: wide characters, combining graphemes, and literal search" {
+    let t: vt.Terminal = vt.Terminal.new(4u64, 30u64)
+    t.feed_str("A中B e\u{0301} end")
+    let row: str = t.row_text(0u64)
+    assert row.contains("中")
+    assert row.contains("end")
+    let matches: Vec<vt.SearchMatch> = vt.search_find_all(t.primary, "end")
+    assert matches.len() == 1u64
+}
+
+test "conformance: device queries and OSC 52 clipboard write emit events" {
+    let t: vt.Terminal = vt.Terminal.new(4u64, 20u64)
+    let events: Vec<vt.Event> = Vec.new<vt.Event>()
+    t.drain_events(mut events)
+    t.feed_str("\x1b[c\x1b[6n\x1b]52;c;aGVsbG8=\x07")
+    t.drain_events(mut events)
+    assert events.len() >= 2u64
+    let replies: u64 = 0u64
+    let i: u64 = 0u64
+    while i < events.len() {
+        match events[i] {
+            .Reply(_) => replies += 1u64,
+            _ => (),
+        }
+        i += 1u64
+    }
+    assert replies >= 2u64
+}

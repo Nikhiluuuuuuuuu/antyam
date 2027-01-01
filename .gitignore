@@ -1,0 +1,17 @@
+# Build output
+dist/
+tools/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.exp
+*.o
+*.obj
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+*.swp
+__pycache__/
+*.pyc
